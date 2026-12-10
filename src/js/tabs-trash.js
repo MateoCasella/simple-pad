@@ -140,16 +140,21 @@
       deletePermanentlyFromTrash(selectedTrashId);
     }
 
+    function recoverTrashTab(item) {
+      const id = typeof item.tabId === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(item.tabId) &&
+        !appState.tabs.some(tab => tab.id === item.tabId) ? item.tabId : 'tab-' + crypto.randomUUID();
+      return {
+        id, title: item.title || 'Restaurado.txt', html: item.html || '<div><br></div>',
+        filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint,
+        versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined)
+      };
+    }
+
     function restoreAllFromTrash() {
+      purgeExpiredTrash();
       if (!appState.trash || appState.trash.length === 0) return;
       const count = appState.trash.length;
-      appState.trash.forEach((item, idx) => {
-        appState.tabs.push({
-          id: 'tab-' + Date.now() + '-' + idx,
-          title: item.title || 'Restaurado.txt',
-          html: item.html || '<div><br></div>'
-        });
-      });
+      appState.trash.forEach(item => appState.tabs.push(recoverTrashTab(item)));
       appState.trash = [];
       selectedTrashId = null;
       appState.activeTabId = appState.tabs[appState.tabs.length - 1].id;
@@ -161,14 +166,11 @@
     }
 
     function restoreTabFromTrash(trashId) {
+      purgeExpiredTrash();
       const idx = (appState.trash || []).findIndex(t => t.id === trashId);
       if (idx === -1) return;
       const restored = appState.trash.splice(idx, 1)[0];
-      const newTab = {
-        id: 'tab-' + Date.now(),
-        title: restored.title || 'Restaurado.txt',
-        html: restored.html || '<div><br></div>'
-      };
+      const newTab = recoverTrashTab(restored);
       appState.tabs.push(newTab);
       appState.activeTabId = newTab.id;
       selectedTrashId = null;
@@ -255,6 +257,7 @@
 
         strip.appendChild(tabEl);
       });
+      refreshFileIndicators();
       updateTrashBadge();
     }
 
@@ -305,7 +308,7 @@
       closeWordAutocomplete();
       const nextNum = appState.tabs.length + 1;
       const newTab = {
-        id: 'tab-' + Date.now(),
+        id: 'tab-' + crypto.randomUUID(),
         title: `Sin título ${nextNum}.txt`,
         html: '<div><br></div>'
       };
@@ -323,19 +326,22 @@
 
     function closeTabById(tabId) {
       const targetTab = appState.tabs.find(t => t.id === tabId);
-      if (targetTab) {
-        appState.trash = appState.trash || [];
-        appState.trash.unshift({
-          id: 'trash-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-          title: targetTab.title || 'Sin título.txt',
-          html: targetTab.html || '',
-          deletedAt: Date.now()
-        });
-      }
+      if (!targetTab) return;
+      appState.trash = appState.trash || [];
+      appState.trash.unshift({
+        id: 'trash-' + crypto.randomUUID(),
+        tabId: targetTab.id,
+        versionKey: targetTab.versionKey,
+        filePath: targetTab.filePath || null,
+        diskCheckpoint: targetTab.diskCheckpoint,
+        title: targetTab.title || 'Sin título.txt',
+        html: targetTab.html || '',
+        deletedAt: Date.now()
+      });
 
       if (appState.tabs.length <= 1) {
         appState.tabs[0] = {
-          id: 'tab-' + Date.now(),
+          id: 'tab-' + crypto.randomUUID(),
           title: 'Sin título 1.txt',
           html: '<div><br></div>'
         };
@@ -357,7 +363,7 @@
     }
 
     function closeActiveTab() {
-      closeTabById(appState.activeTabId);
+      closeTabById(getActiveTab().id);
     }
 
     function startInlineTabRename(tabId) {
@@ -396,6 +402,7 @@
           }
         }
         renderTabsStrip();
+        renderSplitPane(false);
       };
 
       input.onclick = (e) => e.stopPropagation();

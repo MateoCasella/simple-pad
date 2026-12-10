@@ -1,0 +1,317 @@
+    const AUTOCORRECT_DICT = {
+      'tambien': 'también', 'despues': 'después', 'ademas': 'además',
+      'codigo': 'código', 'codigos': 'códigos', 'numero': 'número', 'numeros': 'números',
+      'pagina': 'página', 'paginas': 'páginas', 'rapido': 'rápido', 'rapida': 'rápida',
+      'facil': 'fácil', 'dificil': 'difícil', 'informacion': 'información',
+      'configuracion': 'configuración', 'aplicacion': 'aplicación', 'funcion': 'función',
+      'version': 'versión', 'reunion': 'reunión',
+      'tecnico': 'técnico', 'tecnica': 'técnica', 'grafico': 'gráfico', 'logica': 'lógica',
+      'practica': 'práctica', 'analisis': 'análisis', 'sintesis': 'síntesis',
+      'proximo': 'próximo', 'proxima': 'próxima', 'ultimo': 'último', 'ultima': 'última',
+      'unico': 'único', 'unica': 'única', 'metodo': 'método', 'metodos': 'métodos',
+      'modulo': 'módulo', 'modulos': 'módulos', 'titulo': 'título', 'titulos': 'títulos',
+      'linea': 'línea', 'lineas': 'líneas', 'area': 'área', 'areas': 'áreas',
+      'dia': 'día', 'dias': 'días', 'aqui': 'aquí', 'asi': 'así',
+      'todavia': 'todavía', 'podria': 'podría', 'deberia': 'debería',
+      'habia': 'había', 'tenia': 'tenía', 'seria': 'sería', 'estaria': 'estaría',
+      'pestanias': 'pestañas', 'pestana': 'pestaña', 'compania': 'compañía',
+      'boton': 'botón', 'opcion': 'opción', 'edicion': 'edición', 'busqueda': 'búsqueda',
+      'estadistica': 'estadística', 'automatico': 'automático', 'automatica': 'automática',
+      'basico': 'básico', 'basica': 'básica', 'publico': 'público', 'publica': 'pública',
+      'valido': 'válido', 'invalido': 'inválido', 'estandar': 'estándar',
+      'simbolo': 'símbolo', 'indice': 'índice',
+      'minimo': 'mínimo', 'maximo': 'máximo', 'multiple': 'múltiple', 'multiples': 'múltiples',
+      'qeu': 'que', 'porq': 'porque', 'exaustivo': 'exhaustivo', 'pizzara': 'pizarra',
+      'remplazo': 'reemplazo', 'componete': 'componente', 'elminar': 'eliminar',
+      'nesecito': 'necesito', 'grasias': 'gracias', 'porfavor': 'por favor',
+      'teh': 'the', 'recieve': 'receive', 'seperate': 'separate', 'definately': 'definitely', 'writting': 'writing'
+    };
+
+    function preserveWordCase(original, replacement) {
+      if (original === original.toUpperCase() && original !== original.toLowerCase()) {
+        return replacement.toUpperCase();
+      }
+      if (original[0] === original[0].toUpperCase() && original[0] !== original[0].toLowerCase()) {
+        return replacement[0].toUpperCase() + replacement.slice(1);
+      }
+      return replacement;
+    }
+
+    const ambiguousSpanishWords = new Set(['practica', 'seria', 'publico', 'publica', 'valido',
+      'grafico', 'modulo', 'numero', 'paginas', 'pagina', 'ultimo', 'tenia']);
+    const englishCorrections = new Set(['teh', 'recieve', 'seperate', 'definately', 'writting']);
+
+    function runAutocorrectOnWordBoundary(event) {
+      if (appState.spellingMode !== 'correct' || event.isComposing || cmdPaletteState.open) return;
+      if (event.inputType !== 'insertText' || !/^\s$/u.test(event.data || '')) return;
+      const editor = getActiveEditor();
+      if (event.target !== editor) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
+      const node = sel.anchorNode;
+      if (!node || node.nodeType !== Node.TEXT_NODE || !editor.contains(node)) return;
+      if (node.parentElement.closest('a, pre, code, [contenteditable="false"], .code-widget, .math-widget')) return;
+
+      // A trailing space confirms the token is complete (including filenames and URLs).
+      const position = sel.anchorOffset;
+      const match = node.data.slice(0, position - 1).match(/(\p{L}+)([.,;:!?)”"]*)$/u);
+      if (!match) return;
+      const rawWord = match[1], fixed = suggestedSpelling(rawWord);
+      if (!fixed) return;
+      const start = position - 1 - match[2].length - rawWord.length;
+      let prose = false;
+      spellingTokens(editor, (word, first, last, tokenStart) => {
+        prose = word === rawWord && first.node === node && last.node === node &&
+          first.offset + tokenStart - first.start === start;
+        return prose;
+      });
+      if (!prose) return;
+      const tab = getActiveTab();
+      flushPendingHistory(tab.id);
+      recordHistorySnapshotNow(tab.id, editor.innerHTML);
+      node.replaceData(start, rawWord.length, fixed);
+      sel.collapse(node, position + fixed.length - rawWord.length);
+      recordHistorySnapshotNow(tab.id, editor.innerHTML);
+    }
+
+    document.addEventListener('input', runAutocorrectOnWordBoundary, true);
+
+    const spellingLabels = {
+      es: { title: 'Autocorrector ortográfico', mode: 'Modo', off: 'Desactivado', suggest: 'Solo sugerir', correct: 'Corregir al escribir', dictionary: 'Mi diccionario', add: 'Agregar', remove: 'Quitar', close: 'Cerrar', addWord: 'Agregar a mi diccionario', invalid: 'Escribí una palabra.', added: 'Palabra agregada.', exists: 'La palabra ya está en tu diccionario.' },
+      en: { title: 'Spellcheck & autocorrect', mode: 'Mode', off: 'Off', suggest: 'Suggest only', correct: 'Correct as I type', dictionary: 'My dictionary', add: 'Add', remove: 'Remove', close: 'Close', addWord: 'Add to my dictionary', invalid: 'Enter one word.', added: 'Word added.', exists: 'This word is already in your dictionary.' }
+    };
+
+    function normalizePersonalWord(value) {
+      if (typeof value !== 'string') return '';
+      const word = value.trim().normalize('NFC').toLowerCase();
+      return word.length <= 80 && /^\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*$/u.test(word) ? word : '';
+    }
+
+    function suggestedSpelling(word) {
+      const low = word.toLowerCase();
+      if (word !== low && word !== low[0]?.toUpperCase() + low.slice(1)) return '';
+      if (!Object.hasOwn(AUTOCORRECT_DICT, low) || ambiguousSpanishWords.has(low)) return '';
+      if (appState.lang === 'en' && !englishCorrections.has(low)) return '';
+      if (appState.personalDictionary?.includes(low)) return '';
+      return preserveWordCase(word, AUTOCORRECT_DICT[low]);
+    }
+
+    function setSpellingMode(mode) {
+      if (!['off','suggest','correct'].includes(mode)) return;
+      appState.spellingMode = mode;
+      appState.autocorrect = mode === 'correct';
+      refreshSpellingPreferences();
+      saveTabsToStorage();
+    }
+
+    function addPersonalWord(input) {
+      const word = normalizePersonalWord(input);
+      if (!word) return 'invalid';
+      if (appState.personalDictionary?.includes(word)) return 'exists';
+      appState.personalDictionary = [...(appState.personalDictionary || []), word].sort();
+      refreshSpellingPreferences();
+      saveTabsToStorage();
+      return 'added';
+    }
+
+    function addSpellingInputWord() {
+      const input = document.getElementById('personalWordInput');
+      const result = addPersonalWord(input.value);
+      document.getElementById('spellingFeedback').textContent = spellingLabels[appState.lang][result];
+      if (result === 'added') input.value = '';
+      input.focus();
+    }
+
+    function renderSpellingSettings() {
+      const panel = document.getElementById('spellingSettings');
+      const labels = spellingLabels[appState.lang];
+      panel.querySelector('#spellingTitle').textContent = labels.title;
+      panel.querySelector('label[for="spellingMode"]').textContent = labels.mode;
+      panel.querySelector('label[for="personalWordInput"]').textContent = labels.dictionary;
+      panel.querySelector('#addPersonalWord').textContent = labels.add;
+      panel.querySelector('#spellingClose').textContent = labels.close;
+      const select = panel.querySelector('select');
+      for (const option of select.options) option.textContent = labels[option.value];
+      select.value = appState.spellingMode;
+      const list = panel.querySelector('ul');
+      list.replaceChildren();
+      for (const word of appState.personalDictionary || []) {
+        const row = document.createElement('li');
+        row.className = 'flex items-center justify-between py-1';
+        row.append(document.createTextNode(word));
+        const button = document.createElement('button');
+        button.textContent = labels.remove;
+        button.setAttribute('aria-label', labels.remove + ' ' + word);
+        button.onclick = () => {
+          appState.personalDictionary = appState.personalDictionary.filter(w => w !== word);
+          refreshSpellingPreferences();
+          saveTabsToStorage();
+        };
+        row.append(button);
+        list.append(row);
+      }
+    }
+
+    function openSpellingSettings() {
+      const selected = getSelection()?.toString() || '';
+      renderSpellingSettings();
+      document.getElementById('personalWordInput').value = normalizePersonalWord(selected) ? selected : '';
+      document.getElementById('spellingFeedback').textContent = '';
+      document.getElementById('spellingSettings').showModal();
+    }
+
+    let previousNativeSpelling = '';
+    function refreshSpellingPreferences() {
+      const enabled = appState.spellingMode !== 'off';
+      for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
+        // Browser dictionaries cannot accept app-local exclusions. The offline checker
+        // owns browser markings, while desktop also supports the system dictionaries.
+        editor.spellcheck = enabled && (!!window.simplePadDesktop?.isDesktop || !window.CSS?.highlights);
+      }
+      const config = { language: appState.lang, mode: appState.spellingMode, words: appState.personalDictionary || [] };
+      const signature = JSON.stringify(config);
+      if (window.simplePadDesktop?.configureSpelling && previousNativeSpelling !== signature) {
+        previousNativeSpelling = signature;
+        window.simplePadDesktop.configureSpelling(config);
+      }
+      if (document.getElementById('spellingSettings').open) renderSpellingSettings();
+      scheduleSpellingHighlights();
+    }
+
+    function isSpellingCodeLine(text) {
+      const line = text.trim();
+      if (/^(?:git\s+switch|python(?:3(?:\.\d+)?)?\s+-m)\s+\S/.test(line)) return true;
+      if (/^(?:async\s+)?(?:def|function|class|const|let|var)\s+[\p{L}_$][\w$]*\s*(?:$|[({=:[,<]|extends\b)/u.test(line)) return true;
+      if (/^(?:import\s+[\w.*{]+|from\s+[\w.]+\s+import\b|return\s+[\w$.]+(?:[;(]|$))/.test(line)) return true;
+      return /^(?:select\s+(?:distinct\s+)?(?:\*|[\w$.]+)(?:$|\s*,|\s+from\b|\s+as\b|\()|insert\s+into\b|delete\s+from\b|update\s+[\w.]+\s+set\b)/i.test(line);
+    }
+
+    function spellingTokens(editor, visit) {
+      const title = appState.tabs.find(tab => tab.id === editor.dataset.tabId)?.title || '';
+      if (/\.(?:js|jsx|mjs|cjs|ts|tsx|py|c|cpp|h|java|cs|go|rs|sql|json|ya?ml|css|html|sh)$/i.test(title)) return;
+      let fence = null;
+      for (const line of collectSearchLines(editor)) {
+        // Mounted widgets have their own editors; their text cannot open or close a Markdown fence.
+        if (!line.segments.some(part => editor.contains(part.node) &&
+            !part.node.parentElement?.closest('pre,code,[contenteditable="false"]'))) continue;
+        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line.text);
+        if (fence) {
+          if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
+          continue;
+        }
+        if (marker && (marker[1][0] !== '`' || !marker[2].includes('`'))) {
+          fence = marker[1];
+          continue;
+        }
+        if (isSpellingCodeLine(line.text)) continue;
+        let inlineDelimiter = 0;
+        let segmentIndex = 0;
+        for (const token of line.text.matchAll(/\S+/gu)) {
+          const delimiters = token[0].match(/`+/g);
+          if (delimiters) {
+            for (const run of delimiters) {
+              if (!inlineDelimiter) inlineDelimiter = run.length;
+              else if (inlineDelimiter === run.length) inlineDelimiter = 0;
+            }
+            continue;
+          }
+          if (inlineDelimiter) continue;
+          const parts = token[0].match(/^([¿¡(“"]*)(\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*)([.,;:!?)”"]*)$/u);
+          if (!parts) continue;
+          const word = parts[2], start = token.index + parts[1].length, end = start + word.length;
+          while (segmentIndex < line.segments.length && line.segments[segmentIndex].end <= start) segmentIndex++;
+          const first = line.segments[segmentIndex];
+          let lastIndex = segmentIndex;
+          while (lastIndex < line.segments.length && line.segments[lastIndex].end < end) lastIndex++;
+          const last = line.segments[lastIndex];
+          if (!first || !last || !editor.contains(first.node) ||
+              first.node.parentElement?.closest('a,pre,code,[contenteditable="false"]')) continue;
+          if (visit(word, first, last, start, end)) return;
+        }
+      }
+    }
+
+    function spellingRange(first, last, start, end) {
+      const range = document.createRange();
+      range.setStart(first.node, first.offset + start - first.start);
+      range.setEnd(last.node, last.offset + end - last.start);
+      return range;
+    }
+
+    let spellingHighlightTimer;
+    function scheduleSpellingHighlights() {
+      clearTimeout(spellingHighlightTimer);
+      if (!window.CSS?.highlights || typeof Highlight === 'undefined') return;
+      if (appState.spellingMode === 'off') { CSS.highlights.delete('note-spelling'); return; }
+      spellingHighlightTimer = setTimeout(() => {
+        const highlight = new Highlight();
+        for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
+          if (!editor.getClientRects().length) continue;
+          spellingTokens(editor, (word, first, last, start, end) => {
+            if (suggestedSpelling(word)) highlight.add(spellingRange(first,last,start,end));
+          });
+        }
+        CSS.highlights.set('note-spelling', highlight);
+      }, 120);
+    }
+
+    let contextSpelling = null;
+    function spellingContextAt(x, y) {
+      contextSpelling = null;
+      const target = document.elementFromPoint(x, y);
+      const editor = target?.closest('#liveSheetEditor, #splitSheetEditor');
+      const context = { language: appState.lang, word: '', suggestion: '' };
+      if (!editor || appState.spellingMode === 'off') return context;
+      const caret = document.caretPositionFromPoint?.(x,y);
+      const range = caret ? null : document.caretRangeFromPoint?.(x,y);
+      const node = caret?.offsetNode || range?.startContainer, offset = caret?.offset ?? range?.startOffset;
+      if (!node || !editor.contains(node)) return context;
+      spellingTokens(editor, (word, first, last, start, end) => {
+        if (appState.personalDictionary?.includes(word.toLowerCase())) return;
+        const r = spellingRange(first,last,start,end);
+        if (!r.isPointInRange(node,offset)) return;
+        // caretPositionFromPoint also returns an end-of-line caret in empty margins.
+        if (![...r.getClientRects()].some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
+        context.word = word; context.suggestion = suggestedSpelling(word);
+        contextSpelling = {editor, range:r, word};
+        return true;
+      });
+      return context;
+    }
+
+    function applySpellingAction({ action, word, replacement }) {
+      if (appState.spellingMode === 'off' || !contextSpelling || contextSpelling.word !== word) return;
+      const {editor, range} = contextSpelling;
+      if (!editor.contains(range.startContainer) || range.toString() !== word) return;
+      if (action === 'add') { addPersonalWord(word); return; }
+      if (action !== 'replace' || typeof replacement !== 'string' || replacement.length > 100) return;
+      selectEditingPane(editor.id === 'splitSheetEditor');
+      editor.focus();
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      flushPendingHistory();
+      document.execCommand('insertText', false, replacement);
+      handleLiveSheetInput(true);
+    }
+
+    window.simplePadDesktop?.onSpellingAction?.(applySpellingAction);
+    document.addEventListener('contextmenu', event => {
+      if (window.simplePadDesktop?.isDesktop) return;
+      const {word, suggestion} = spellingContextAt(event.clientX, event.clientY);
+      if (!word || (!suggestion && getSelection().toString() !== word)) return;
+      const menu = document.getElementById('browserSpellingMenu');
+      if (!menu.showPopover) return; // Settings still accepts a selected word.
+      event.preventDefault();
+      menu.replaceChildren();
+      function option(label, action) {
+        const button = document.createElement('button'); button.textContent = label;
+        button.className = 'block px-3 py-1 text-left w-full';
+        button.onclick = () => { menu.hidePopover(); applySpellingAction({action,word,replacement:suggestion}); };
+        menu.append(button);
+      }
+      if (suggestion) option(suggestion,'replace');
+      option(spellingLabels[appState.lang].addWord,'add');
+      menu.showPopover();
+      menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth-menu.offsetWidth)) + 'px';
+      menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight-menu.offsetHeight)) + 'px';
+    });
+

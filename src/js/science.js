@@ -148,7 +148,7 @@
     const closeAllMathDropdowns = closeAllWidgetDropdowns;
 
     function toggleWidgetDropdown(menuId) {
-      const menu = document.getElementById(menuId);
+      const menu = getActiveEditor()?.querySelector('#' + CSS.escape(menuId)) || document.getElementById(menuId);
       if (!menu) return;
       const willOpen = menu.classList.contains('hidden');
       closeAllWidgetDropdowns(menu);
@@ -248,7 +248,7 @@
       if (!match) return closeScienceAutocomplete();
 
       const query = match[1].toLowerCase();
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       const mode = widget ? parseMathWidgetState(widget).mode : 'math';
 
       const matches = SCIENCE_AUTOCOMPLETE_CATALOG.filter(item => {
@@ -326,27 +326,26 @@
     }
 
     function handleMathTextareaKeydown(ev, mathId, textareaEl) {
-      ev.stopPropagation();
       if (sciAcState.open && sciAcState.textarea === textareaEl) {
         if (ev.key === 'ArrowDown') {
-          ev.preventDefault();
+          ev.preventDefault(); ev.stopPropagation();
           sciAcState.selectedIdx = (sciAcState.selectedIdx + 1) % sciAcState.items.length;
           renderScienceAutocompletePopup();
           return;
         }
         if (ev.key === 'ArrowUp') {
-          ev.preventDefault();
+          ev.preventDefault(); ev.stopPropagation();
           sciAcState.selectedIdx = (sciAcState.selectedIdx - 1 + sciAcState.items.length) % sciAcState.items.length;
           renderScienceAutocompletePopup();
           return;
         }
         if (ev.key === 'Tab' || ev.key === 'Enter') {
-          ev.preventDefault();
+          ev.preventDefault(); ev.stopPropagation();
           acceptScienceAutocomplete(sciAcState.selectedIdx);
           return;
         }
         if (ev.key === 'Escape') {
-          ev.preventDefault();
+          ev.preventDefault(); ev.stopPropagation();
           closeScienceAutocomplete();
           return;
         }
@@ -432,7 +431,7 @@
 
     function saveMathWidgetState(widget, stateObj) {
       widget.setAttribute('data-state', JSON.stringify(stateObj));
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
@@ -447,6 +446,43 @@
       c = c.replace(/\^(\d*[+\-])/g, '<sup>$1</sup>');
       c = c.replace(/([A-Za-z\)\]])(\d+)/g, '$1<sub>$2</sub>');
       return `<span class="math-ce">${c}</span>`;
+    }
+
+    // Match complete groups so a root can contain a fraction, or vice versa.
+    function renderFractionsAndRoots(source) {
+      function groupAt(start, open, close) {
+        if (source[start] !== open) return null;
+        let depth = 1;
+        for (let i = start + 1; i < source.length; i++) {
+          if (source[i] === open) depth++;
+          if (source[i] === close && --depth === 0) {
+            return { text: source.slice(start + 1, i), end: i + 1 };
+          }
+        }
+        return null;
+      }
+      let out = '', consumed = 0;
+      const commands = /\\(frac|sqrt)(?=[{[])/g;
+      for (const match of source.matchAll(commands)) {
+        if (match.index < consumed) continue;
+        let start = match.index + match[0].length;
+        const index = match[1] === 'sqrt' ? groupAt(start, '[', ']') : null;
+        const first = groupAt(index ? index.end : start, '{', '}');
+        if (!first) continue;
+        const second = match[1] === 'frac' ? groupAt(first.end, '{', '}') : null;
+        if (match[1] === 'frac' && !second) continue;
+        out += source.slice(consumed, match.index);
+        const a = renderFractionsAndRoots(first.text);
+        if (second) {
+          out += '<span class="math-frac"><span class="math-frac-num">' + a + '</span><span class="math-frac-den">' +
+            renderFractionsAndRoots(second.text) + '</span></span>';
+        } else {
+          const degree = index ? '<sup style="font-size:.65em">' + renderFractionsAndRoots(index.text) + '</sup>' : '';
+          out += '<span class="math-sqrt">' + degree + '√<span class="math-sqrt-body">' + a + '</span></span>';
+        }
+        consumed = second ? second.end : first.end;
+      }
+      return out + source.slice(consumed);
     }
 
     function formatMathExpressionHtml(rawLine, mode = 'math') {
@@ -498,13 +534,7 @@
         return `<span class="math-matrix"><span class="math-matrix-grid" style="grid-template-columns: repeat(${cols}, auto);">${cells}</span></span>`;
       });
 
-      // nth root \sqrt[n]{x} and square root \sqrt{x}
-      s = s.replace(/\\sqrt\[([^\[\]]+)\]\{([^{}]+)\}/g,
-        '<span class="math-sqrt"><sup style="font-size:0.65em;margin-right:-2px;">$1</sup>√<span class="math-sqrt-body">$2</span></span>'
-      );
-      s = s.replace(/\\sqrt\{([^{}]+)\}/g,
-        '<span class="math-sqrt">√<span class="math-sqrt-body">$1</span></span>'
-      );
+      s = renderFractionsAndRoots(s);
 
       // Stacked big operators: \sum_{a}^{b}, \prod_{a}^{b}, \int_{a}^{b}, \lim_{a}
       s = s.replace(/\\(sum|prod|int)_\{([^{}]+)\}\^\{([^{}]+)\}/g, (_, op, sub, sup) => {
@@ -514,13 +544,6 @@
       s = s.replace(/\\lim_\{([^{}]+)\}/g, (_, sub) =>
         `<span class="math-bigop"><span class="math-lim-sym">lim</span><span class="math-bigop-sub">${sub}</span></span>`
       );
-
-      // Fractions (iterative for nested fractions)
-      for (let pass = 0; pass < 4 && /\\frac\{/.test(s); pass++) {
-        s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g,
-          '<span class="math-frac"><span class="math-frac-num">$1</span><span class="math-frac-den">$2</span></span>'
-        );
-      }
 
       // Blackboard bold sets: \mathbb{R}, \mathbb{N}, \mathbb{Z}, \mathbb{Q}, \mathbb{C}
       s = s.replace(/\\mathbb\{([RNZQC])\}/g, (_, ch) => ({ R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ' }[ch] || ch));
@@ -552,7 +575,7 @@
 
       // Superscripts & Subscripts
       s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>');
-      s = s.replace(/\^([A-Za-z0-9+\-]+)/g, '<sup>$1</sup>');
+      s = s.replace(/\^([+\-]?(?:\d+(?:\.\d+)?|[A-Za-z]))/g, '<sup>$1</sup>');
       s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>');
       s = s.replace(/_([A-Za-z0-9]+)/g, '<sub>$1</sub>');
 
@@ -575,7 +598,7 @@
     }
 
     function toggleMathPreviewOnly(mathId) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
       st.previewOnly = !st.previewOnly;
@@ -586,7 +609,7 @@
     }
 
     function changeMathWidgetMode(mathId, newMode) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget || !SCIENCE_DISCIPLINES[newMode]) return;
       const st = parseMathWidgetState(widget);
       const oldDefault = SCIENCE_DISCIPLINES[st.mode]?.defaultExpr || '';
@@ -600,6 +623,7 @@
     }
 
     function mountMathWidget(widget) {
+      widget.classList.remove('math-find-current');
       let mathId = widget.getAttribute('data-math-id');
       if (!mathId) {
         mathId = 'math-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
@@ -671,6 +695,8 @@
             </button>
           </div>
         </div>
+        <div class="math-source-editor">
+        <pre aria-hidden="true" class="math-input-layer math-search-layer"></pre>
         <textarea
           class="math-input-layer ${st.previewOnly ? 'hidden' : ''}"
           spellcheck="false"
@@ -679,10 +705,18 @@
           onkeydown="handleMathTextareaKeydown(event, '${mathId}', this)"
           onblur="setTimeout(closeScienceAutocomplete, 140)"
         >${escapeHtml(st.expr)}</textarea>
+        </div>
         <div class="math-preview-area ${st.previewOnly ? 'border-t-0' : ''}" ondblclick="if(${st.previewOnly}) toggleMathPreviewOnly('${mathId}')">${renderMathPreviewHtml(st.expr, st.mode)}</div>
       `;
 
       const ta = widget.querySelector('textarea.math-input-layer');
+      const source = widget.querySelector('.math-search-layer');
+      source.append(document.createTextNode(st.expr));
+      restoreCodeFindMarks(widget);
+      ta.addEventListener('scroll', () => {
+        source.scrollTop = ta.scrollTop;
+        source.scrollLeft = ta.scrollLeft;
+      });
       if (ta && !st.previewOnly) {
         ta.style.height = 'auto';
         ta.style.height = Math.max(48, ta.scrollHeight) + 'px';
@@ -690,9 +724,14 @@
     }
 
     function handleMathWidgetInput(mathId, textareaEl) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = textareaEl?.closest('.math-widget');
       if (!widget || !textareaEl) return;
       const val = textareaEl.value;
+      const source = widget.querySelector('.math-search-layer');
+      if (source && source.textContent !== val) {
+        widget.removeAttribute('data-search-marks');
+        source.replaceChildren(document.createTextNode(val));
+      }
       textareaEl.style.height = 'auto';
       textareaEl.style.height = Math.max(48, textareaEl.scrollHeight) + 'px';
       const st = parseMathWidgetState(widget);
@@ -704,7 +743,7 @@
     }
 
     function insertMathSymbol(mathId, symStr) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const ta = widget.querySelector('textarea.math-input-layer');
       if (!ta) return;
@@ -718,14 +757,14 @@
     }
 
     function copyMathWidgetContent(mathId) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
       navigator.clipboard.writeText(st.expr || '').then(() => showToast('Expresión copiada al portapapeles'));
     }
 
     function removeMathWidget(mathId) {
-      const widget = document.querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       widget.remove();
       handleLiveSheetInput();
@@ -733,13 +772,13 @@
     }
 
     function mountAllMathWidgetsInEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.querySelectorAll('.math-widget').forEach(w => mountMathWidget(w));
     }
 
     function insertMathWidgetInSheet(initialExpr, mode = 'math') {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.focus();
 
@@ -782,13 +821,22 @@
     }
 
     function insertCodeWidgetWithLang(lang) {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
+      flushPendingHistory();
       restoreSavedSelection();
 
       const codeId = 'code-' + Date.now();
       const sel = window.getSelection();
       const selectedText = (sel && !sel.isCollapsed && editor.contains(sel.anchorNode)) ? sel.toString() : '';
+      if (lang === 'json' && selectedText && editor.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        let code = selectedText;
+        let failure;
+        try { code = formatJsonText(code); } catch (error) { failure = error; }
+        const widget = placeJsonWidget(editor, sel.getRangeAt(0), code);
+        if (failure) showJsonError(failure, widget.querySelector('textarea'));
+        return;
+      }
 
       const widget = document.createElement('div');
       widget.className = 'code-widget';
@@ -818,6 +866,6 @@
       mountCodeWidget(widget);
       const ta = widget.querySelector('textarea.code-input-layer');
       if (ta) ta.focus();
-      handleLiveSheetInput();
+      handleLiveSheetInput(true);
       showToast(`Bloque de código ${LANGUAGE_LABELS[lang] || lang} insertado`);
     }

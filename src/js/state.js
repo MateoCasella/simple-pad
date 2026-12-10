@@ -82,6 +82,8 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       wordWrap: true,
       wordAutocomplete: true,
       autocorrect: true,
+      spellingMode: 'correct',
+      personalDictionary: [],
       showLineNumbers: true,
       showStatusBar: true,
       darkMode: false,
@@ -96,7 +98,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     const diagramRuntime = {};
     const tabHistory = {}; // tabId -> { undo: string[], redo: string[] }
-    let historyDebounceTimer = null;
+    const pendingHistory = new Map();
     let isRestoringHistory = false;
 
     function getTabHistory(tabId) {
@@ -122,59 +124,68 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     function scheduleHistorySnapshot(tabId, immediate) {
       if (isRestoringHistory || !tabId) return;
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const tab = appState.tabs.find(t => t.id === tabId);
       if (!editor || !tab) return;
-      if (historyDebounceTimer) {
-        clearTimeout(historyDebounceTimer);
-        historyDebounceTimer = null;
+      const html = editor.innerHTML;
+      const previous = pendingHistory.get(tabId);
+      if (previous) clearTimeout(previous.timer);
+      const hist = getTabHistory(tabId);
+      // A widget can save its model before rebuilding its editable controls.
+      // Persist the same finished edit that undo/redo will restore.
+      if (tab.html !== html) {
+        tab.html = html;
+        scheduleSaveTabsToStorage();
       }
+      if (hist.undo[hist.undo.length - 1] !== html) hist.redo = [];
       if (immediate) {
-        recordHistorySnapshotNow(tabId, editor.innerHTML);
+        flushPendingHistory(tabId);
+        recordHistorySnapshotNow(tabId, html);
       } else {
-        historyDebounceTimer = setTimeout(() => {
-          historyDebounceTimer = null;
-          const curTab = getActiveTab();
-          const ed = document.getElementById('liveSheetEditor');
-          if (curTab && curTab.id === tabId && ed) {
-            recordHistorySnapshotNow(tabId, ed.innerHTML);
-          }
-        }, 380);
+        pendingHistory.set(tabId, { html, timer: setTimeout(() => flushPendingHistory(tabId), 380) });
       }
+    }
+
+    function flushPendingHistory(tabId = getActiveTab()?.id) {
+      const pending = pendingHistory.get(tabId);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      pendingHistory.delete(tabId);
+      recordHistorySnapshotNow(tabId, pending.html);
+    }
+
+    function resetSessionHistory() {
+      for (const entry of pendingHistory.values()) clearTimeout(entry.timer);
+      pendingHistory.clear();
+      for (const id of Object.keys(tabHistory)) delete tabHistory[id];
     }
 
     function applyHistoryHtmlToActiveTab(targetHtml) {
       closeCommandPalette();
       closeWordAutocomplete();
       const tab = getActiveTab();
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!tab || !editor) return;
       isRestoringHistory = true;
       tab.html = targetHtml || '<div><br></div>';
-      editor.innerHTML = tab.html;
-      mountAllDiagramsInEditor();
-      mountAllTablesInEditor();
-      mountAllCodeWidgetsInEditor();
-        mountAllMathWidgetsInEditor();
+      renderSheetContent(editor, tab);
+      tab.html = editor.innerHTML;
       saveTabsToStorage();
       updateLineNumbersGutter();
       updateCursorMetrics();
-      if (appState.splitView && appState.splitTabId === tab.id) {
-        renderSplitPane();
-      }
+      const history = getTabHistory(tab.id);
+      history.undo[history.undo.length - 1] = editor.innerHTML;
       isRestoringHistory = false;
     }
 
     function undoEdit() {
       const tab = getActiveTab();
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!tab || !editor) return;
-      if (historyDebounceTimer) {
-        clearTimeout(historyDebounceTimer);
-        historyDebounceTimer = null;
-      }
+      flushPendingHistory(tab.id);
       const hist = getTabHistory(tab.id);
-      const currentHtml = editor.innerHTML;
+      // Opening or closing a widget menu changes its DOM without editing the note.
+      const currentHtml = tab.html;
       if (hist.undo.length > 0 && hist.undo[hist.undo.length - 1] !== currentHtml) {
         hist.undo.push(currentHtml);
       }
@@ -205,7 +216,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     const tableActiveCell = {}; // tblId -> { rowIdx, colIdx }
     let activeDrag = null; // shape move, shape resize, or board resize
     appState.copiedWidget = null; // { type: 'diagram'|'table', state: {...}, plainText: '...' }
-    appState.copiedDiagramShape = null; // cloned shape/text object
+    appState.copiedDiagramItem = null; // { type: 'shape'|'connector', value, diagramId }
     appState.diagramContext = null; // { diagId, targetType, targetId, canvasX, canvasY }
 
     function purgeExpiredTrash() {
@@ -216,51 +227,275 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       });
     }
 
+    function getSessionSnapshot() {
+      return {
+        tabs: appState.tabs, trash: appState.trash, activeTabId: appState.activeTabId,
+        zoomPercent: appState.zoomPercent, wordWrap: appState.wordWrap,
+        autocorrect: appState.autocorrect, wordAutocomplete: appState.wordAutocomplete,
+        spellingMode: appState.spellingMode, personalDictionary: appState.personalDictionary,
+        uiStyle: appState.uiStyle, lang: appState.lang,
+        showLineNumbers: appState.showLineNumbers, showStatusBar: appState.showStatusBar,
+        darkMode: appState.darkMode, splitView: appState.splitView,
+        splitTabId: appState.splitTabId, tokenProfile: document.getElementById('tokenCalcProfile').value
+      };
+    }
+
+    function isValidSessionSnapshot(snapshot) {
+      const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(id);
+      const validNote = t => t && validId(t.id) && typeof t.title === 'string' && typeof t.html === 'string';
+      if (!snapshot || !Array.isArray(snapshot.tabs) || !snapshot.tabs.length ||
+          !snapshot.tabs.every(validNote) || new Set(snapshot.tabs.map(t => t.id)).size !== snapshot.tabs.length) return false;
+      if (snapshot.trash !== undefined && (!Array.isArray(snapshot.trash) ||
+          !snapshot.trash.every(t => validNote(t) && Number.isFinite(t.deletedAt)))) return false;
+      return true;
+    }
+
+    function applySessionSnapshot(snapshot) {
+      if (!isValidSessionSnapshot(snapshot)) return false;
+      appState.tabs = snapshot.tabs;
+      appState.trash = snapshot.trash || [];
+      const hasTab = id => appState.tabs.some(t => t.id === id);
+      appState.activeTabId = hasTab(snapshot.activeTabId) ? snapshot.activeTabId : appState.tabs[0].id;
+      appState.splitTabId = hasTab(snapshot.splitTabId) ? snapshot.splitTabId : null;
+      appState.splitView = snapshot.splitView === true;
+      appState.zoomPercent = Number.isFinite(snapshot.zoomPercent) ? Math.min(200, Math.max(70, snapshot.zoomPercent)) : 100;
+      appState.wordWrap = snapshot.wordWrap !== false;
+      appState.wordAutocomplete = snapshot.wordAutocomplete !== false;
+      appState.spellingMode = ['off', 'suggest', 'correct'].includes(snapshot.spellingMode)
+        ? snapshot.spellingMode : snapshot.autocorrect === false ? 'off' : 'correct';
+      appState.autocorrect = appState.spellingMode === 'correct';
+      appState.personalDictionary = normalizedSessionWords(snapshot.personalDictionary);
+      appState.uiStyle = snapshot.uiStyle === 'win98' ? 'win98' : 'modern';
+      appState.lang = snapshot.lang === 'en' ? 'en' : 'es';
+      appState.showLineNumbers = snapshot.showLineNumbers !== false;
+      appState.showStatusBar = snapshot.showStatusBar !== false;
+      appState.darkMode = snapshot.darkMode === true;
+      document.getElementById('tokenCalcProfile').value = Object.hasOwn(AI_TOKEN_PROFILES, snapshot.tokenProfile)
+        ? snapshot.tokenProfile : 'openai';
+      return true;
+    }
+
+    // Compare each window's edits with the note versions it actually opened.
+    const sessionWriter = crypto.randomUUID();
+    let sessionRevision = 0;
+    let lastSessionView = null;
+    let lastWindowWrite = null;
+
+    function rememberStoredSession(snapshot) {
+      lastSessionView = structuredClone(snapshot);
+    }
+
+    function sameSessionValue(a, b) {
+      if (a === b) return true;
+      if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+      // JSON omits undefined fields (e.g. an unlinked note's disk checkpoint).
+      const keys = Object.keys(a).filter(key => a[key] !== undefined);
+      return keys.length === Object.keys(b).filter(key => b[key] !== undefined).length &&
+        keys.every(key => sameSessionValue(a[key], b[key]));
+    }
+
+    function normalizedSessionWords(words) {
+      if (!Array.isArray(words)) return [];
+      return [...new Set(words.filter(word => typeof word === 'string')
+        .map(word => word.trim().normalize('NFC').toLowerCase()).filter(Boolean))];
+    }
+
+    function mergeSessionWords(previous, local, stored) {
+      const before = new Set(normalizedSessionWords(previous));
+      const edited = new Set(normalizedSessionWords(local));
+      const merged = new Set(normalizedSessionWords(stored));
+      for (const word of before) if (!edited.has(word)) merged.delete(word);
+      for (const word of edited) if (!before.has(word)) merged.add(word);
+      return [...merged];
+    }
+
+    function mergeSessionNotes(previous, edited, stored, revision, recovered) {
+      if (sameSessionValue(previous, stored)) return edited;
+      const before = new Map(previous.map(note => [note.id, note]));
+      const mine = new Map(edited.map(note => [note.id, note]));
+      const merged = new Map(stored.map(note => [note.id, note]));
+      for (const id of new Set([...before.keys(), ...mine.keys()])) {
+        const old = before.get(id), local = mine.get(id), other = merged.get(id);
+        if (sameSessionValue(local, old)) continue;
+        if (!local) {
+          // If the other window edited a note while we closed it, retain its edits.
+          if (sameSessionValue(other, old)) merged.delete(id);
+          continue;
+        }
+        if (old && other && noteVersions.keyOf(old) === noteVersions.keyOf(local) &&
+            noteVersions.keyOf(other) !== noteVersions.keyOf(local)) {
+          // A different document was imported under the same tab ID. Preserve the
+          // local edit as a copy with its own original history and file association.
+          const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
+          const title = local.title.replace(/(\.txt)?$/i, ' (otra ventana)$1');
+          merged.set(copyId, { ...local, id: copyId, versionKey: noteVersions.keyOf(local), title });
+          recovered.push(copyId);
+          continue;
+        }
+        if (!other || sameSessionValue(other, old) || sameSessionValue(other, local)) {
+          merged.set(id, local);
+          continue;
+        }
+        const combined = { ...other };
+        let conflicting = false;
+        for (const field of Object.keys(local)) {
+          if (sameSessionValue(local[field], old?.[field])) continue;
+          if (!sameSessionValue(other[field], old?.[field]) && !sameSessionValue(other[field], local[field])) conflicting = true;
+          combined[field] = local[field];
+        }
+        if (conflicting) {
+          const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
+          const title = other.title.replace(/(\.txt)?$/i, ' (otra ventana)$1');
+          merged.set(copyId, { ...other, id: copyId, versionKey: copyId, title });
+          recovered.push(copyId);
+        }
+        merged.set(id, combined);
+      }
+      // A backup or a new trash entry can change the order as well as the contents.
+      if (edited.length === previous.length && edited.every((note, i) => note.id === previous[i].id)) {
+        return [...merged.values()];
+      }
+      const ordered = [];
+      for (const note of edited) {
+        if (merged.has(note.id)) {
+          ordered.push(merged.get(note.id));
+          merged.delete(note.id);
+        }
+      }
+      return ordered.concat([...merged.values()]);
+    }
+
+    function readStoredSession() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      try {
+        const stored = JSON.parse(raw);
+        if (isValidSessionSnapshot(stored)) return { ...stored, trash: stored.trash || [] };
+      } catch (_) {}
+      return null;
+    }
+
+    function commitSessionChanges(base, local, stored, revision) {
+      const merged = { ...local };
+      const recovered = [];
+      if (stored) {
+        merged.tabs = mergeSessionNotes(base.tabs, local.tabs, stored.tabs, revision, recovered);
+        merged.trash = mergeSessionNotes(base.trash, local.trash, stored.trash, revision, recovered);
+        if (!merged.tabs.length) merged.tabs.push({ id: 'tab-' + crypto.randomUUID(), title: 'Sin título.txt', html: '<div><br></div>' });
+        for (const key of Object.keys(local)) {
+          if (key !== 'tabs' && key !== 'trash' && Object.hasOwn(stored, key) && local[key] === base[key]) merged[key] = stored[key];
+        }
+        merged.personalDictionary = mergeSessionWords(base.personalDictionary, local.personalDictionary, stored.personalDictionary);
+      }
+      if (!merged.tabs.some(t => t.id === merged.activeTabId)) merged.activeTabId = merged.tabs[0].id;
+      // Only recent writers can still have writes awaiting verification.
+      const writers = Object.fromEntries(Object.entries(stored?._writers || {}).filter(([,stamp]) => stamp > Date.now() - 86400000));
+      writers[sessionWriter] = revision;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...merged, _writers: writers }));
+      if (revision !== sessionRevision) return;
+      if (!sameSessionValue(appState.personalDictionary, merged.personalDictionary)) {
+        appState.personalDictionary = merged.personalDictionary;
+        if (typeof refreshSpellingPreferences === 'function') refreshSpellingPreferences();
+      }
+      const previousTabs = appState.tabs;
+      const previousActiveId = appState.activeTabId;
+      if (!sameSessionValue(previousTabs, merged.tabs)) {
+        appState.tabs = merged.tabs;
+        if (!merged.tabs.some(t => t.id === appState.activeTabId)) appState.activeTabId = merged.activeTabId;
+        const leftTab = merged.tabs.find(t => t.id === appState.activeTabId);
+        const formerLeft = previousTabs.find(t => t.id === previousActiveId);
+        if (leftTab && (leftTab.id !== previousActiveId || leftTab.html !== formerLeft?.html)) {
+          renderSheetContent(document.getElementById('liveSheetEditor'), leftTab);
+        }
+        renderTabsStrip();
+        if (appState.splitView) {
+          const previousRight = previousTabs.find(t => t.id === appState.splitTabId);
+          const nextRight = merged.tabs.find(t => t.id === appState.splitTabId);
+          renderSplitPane(!nextRight || nextRight.html !== previousRight?.html);
+        }
+      }
+      if (!sameSessionValue(appState.trash, merged.trash)) {
+        appState.trash = merged.trash;
+        updateTrashBadge();
+        if (!document.getElementById('trashModal').classList.contains('hidden')) renderTrashList();
+      }
+      if (recovered.length) showToast('Se conservaron ambas versiones. Buscá la copia «otra ventana».');
+      rememberStoredSession(getSessionSnapshot());
+    }
+
+    function verifySessionWrite(write) {
+      // Independent renderer processes can read the same value before either writes.
+      // Serialize retries. Also verify if a delayed write arrives after our first check.
+      const check = () => {
+        const stored = readStoredSession();
+        if (stored && !(stored._writers?.[sessionWriter] >= write.revision)) {
+          commitSessionChanges(write.base, write.local, stored, write.revision);
+        }
+      };
+      if (navigator.locks) return navigator.locks.request(STORAGE_KEY, check);
+      return Promise.resolve().then(check);
+    }
+
+    function checkWindowWrite(write) {
+      verifySessionWrite(write).catch(() => { document.getElementById('sessionSaveWarning').hidden = false; });
+    }
+
+    window.addEventListener('storage', event => {
+      if (event.key === STORAGE_KEY && event.newValue && lastWindowWrite) checkWindowWrite(lastWindowWrite);
+    });
+
+    function persistSessionChanges(snapshot) {
+      const local = structuredClone(snapshot);
+      noteVersions.changed(lastSessionView, local);
+      const stored = readStoredSession();
+      const previousWriteMissing = lastWindowWrite && stored && !(stored._writers?.[sessionWriter] >= lastWindowWrite.revision);
+      const base = previousWriteMissing ? lastWindowWrite.base : lastSessionView || local;
+      const revision = sessionRevision = Math.max(Date.now(), sessionRevision + 1);
+      commitSessionChanges(base, local, stored, revision);
+      lastWindowWrite = { base, local, revision };
+      checkWindowWrite(lastWindowWrite);
+    }
+
+    function saveImportedSession() {
+      // Opening a backup replaces everything that was stored when the user opened it.
+      noteVersions.separateImportedSession(appState.tabs, appState.trash);
+      lastWindowWrite = null;
+      try {
+        rememberStoredSession(readStoredSession() || getSessionSnapshot());
+      } catch (_) {}
+      saveTabsToStorage();
+    }
+
     function loadSavedTabs() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.tabs) && parsed.tabs.length > 0) {
-            appState.tabs = parsed.tabs;
-            appState.trash = Array.isArray(parsed.trash) ? parsed.trash : INITIAL_TRASH;
-            appState.activeTabId = parsed.activeTabId || parsed.tabs[0].id;
-            appState.zoomPercent = parsed.zoomPercent || 100;
-            appState.wordWrap = typeof parsed.wordWrap === 'boolean' ? parsed.wordWrap : true;
-            appState.wordAutocomplete = typeof parsed.wordAutocomplete === 'boolean' ? parsed.wordAutocomplete : true;
-            appState.autocorrect = typeof parsed.autocorrect === 'boolean' ? parsed.autocorrect : true;
-            appState.showLineNumbers = typeof parsed.showLineNumbers === 'boolean' ? parsed.showLineNumbers : true;
-            appState.darkMode = Boolean(parsed.darkMode);
-            appState.uiStyle = parsed.uiStyle === 'win98' ? 'win98' : 'modern';
-            appState.lang = parsed.lang === 'en' ? 'en' : 'es';
-          }
-        }
+        if (raw) applySessionSnapshot(JSON.parse(raw));
       } catch (e) {}
+      rememberStoredSession(getSessionSnapshot());
       purgeExpiredTrash();
+      noteVersions.seed(appState.tabs, appState.trash);
     }
 
     function saveTabsToStorage() {
+      refreshFileIndicators();
+      clearTimeout(saveStorageTimer);
+      saveStorageTimer = null;
       purgeExpiredTrash();
+      const warning = document.getElementById('sessionSaveWarning');
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          tabs: appState.tabs,
-          trash: appState.trash,
-          activeTabId: appState.activeTabId,
-          zoomPercent: appState.zoomPercent,
-          wordWrap: appState.wordWrap,
-          wordAutocomplete: appState.wordAutocomplete,
-          autocorrect: appState.autocorrect,
-          showLineNumbers: appState.showLineNumbers,
-          darkMode: appState.darkMode,
-          uiStyle: appState.uiStyle,
-          lang: appState.lang
-        }));
-      } catch (e) {}
+        persistSessionChanges(getSessionSnapshot());
+        warning.hidden = true;
+      } catch (e) {
+        warning.hidden = false;
+      }
       updateTrashBadge();
+      syncMatchingPane();
     }
 
     let saveStorageTimer = null;
     function scheduleSaveTabsToStorage(delayMs = 350) {
+      refreshFileIndicators();
+      syncMatchingPane();
       if (saveStorageTimer) clearTimeout(saveStorageTimer);
       saveStorageTimer = setTimeout(() => {
         saveStorageTimer = null;
@@ -276,8 +511,34 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       }
     });
 
+    let editingSplitPane = false;
+
+    function getActiveEditor() {
+      return document.getElementById(editingSplitPane && appState.splitView ? 'splitSheetEditor' : 'liveSheetEditor');
+    }
+
     function getActiveTab() {
-      return appState.tabs.find(t => t.id === appState.activeTabId) || appState.tabs[0];
+      const tabId = editingSplitPane && appState.splitView ? appState.splitTabId : appState.activeTabId;
+      return appState.tabs.find(t => t.id === tabId) || appState.tabs[0];
+    }
+
+    function selectEditingPane(right) {
+      if (editingSplitPane === right) return;
+      editingSplitPane = right;
+      refreshFileIndicators();
+      appState.savedRange = null;
+      appState.activeShapeContext = null;
+      appState.activeDiagramId = null;
+      closeCommandPalette();
+      closeWordAutocomplete();
+      closeScienceAutocomplete();
+    }
+
+    for (const eventType of ['pointerdown', 'mousedown', 'focusin', 'input']) {
+      document.addEventListener(eventType, event => {
+        const editor = event.target.closest?.('#liveSheetEditor, #splitSheetEditor');
+        if (editor) selectEditingPane(editor.id === 'splitSheetEditor');
+      }, true);
     }
 
     function escapeHtml(str) {
@@ -302,7 +563,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
           if (tableCell) return tableCell;
         }
       }
-      return document.getElementById('liveSheetEditor');
+      return getActiveEditor();
     }
 
     function saveCurrentSelection() {
@@ -325,7 +586,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
             return;
           }
         }
-        const editor = document.getElementById('liveSheetEditor');
+        const editor = getActiveEditor();
         if (editor && editor.contains(sel.anchorNode)) {
           appState.savedRange = sel.getRangeAt(0).cloneRange();
         }

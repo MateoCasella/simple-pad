@@ -1,0 +1,283 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function testExports({ run, reload, window }) {
+  const results = await run(async () => {
+    const make = (kind, state) => {
+      const el = document.createElement('div');
+      el.className = kind + '-widget';
+      el.dataset.state = JSON.stringify(state);
+      return el.outerHTML;
+    };
+    const codeText = 'const n = "<etiqueta>";\n' + String.fromCharCode(96).repeat(3) + '\nfin();';
+    const code = make('code', { lang: 'javascript', code: codeText });
+    const table = make('table', { headers: ['Nombre', 'Precio'], rows: [['A|B', '23']] });
+    const diagram = make('diagram', JSON.parse(SAMPLE_DIAGRAM_STATE));
+    const note = getActiveTab();
+    note.title = 'Prueba exportación.txt';
+    note.html = '<div>Primera <b>línea</b></div><div>Tabla interna' + table + '</div>' + code + diagram +
+      '<ol><li>Nivel<ul><li>Subnivel</li></ul></li></ol>';
+    renderAll();
+
+    const captures = [];
+    const link = HTMLAnchorElement.prototype.click;
+    const create = URL.createObjectURL;
+    const write = writeTextToSystemClipboard;
+    let clipboard = '';
+    HTMLAnchorElement.prototype.click = function () {};
+    URL.createObjectURL = b => { captures.push(b); return 'blob:capturado'; };
+    writeTextToSystemClipboard = t => { clipboard = t; };
+    try {
+      const input = getActiveEditor().querySelector('textarea');
+      input.focus();
+      input.setSelectionRange(0, 5);
+      updateCursorMetrics();
+      const selection = document.getElementById('tokenCalcSelectionVal').textContent;
+      const profiles = {};
+      const profileInput = document.getElementById('tokenCalcProfile');
+      for (const option of profileInput.options) {
+        profileInput.value = option.value;
+        profileInput.dispatchEvent(new Event('change', { bubbles: true }));
+        profiles[option.value] = document.getElementById('tokenCalcCtxLabel').textContent;
+      }
+      const payloads = {};
+      for (const ext of ['txt', 'md', 'html']) {
+        downloadActiveTab(ext);
+        payloads[ext] = await captures.pop().text();
+      }
+      copyActiveTabForAI(null);
+      const html = new DOMParser().parseFromString(payloads.html, 'text/html');
+      const backupTab = appState.tabs[1];
+      backupTab.filePath = 'Z:\\equipo-de-origen\\privada.md';
+      appState.activeTabId = backupTab.id;
+      appState.darkMode = true;
+      appState.showStatusBar = false;
+      appState.trash = [{id: 'trash-test', title: 'Papelera.txt', html: '<p>eliminada</p>', deletedAt: Date.now()}];
+      downloadAllTabsBackup();
+      const backup = JSON.parse(await captures.pop().text());
+      const portable = !JSON.stringify(backup).includes('equipo-de-origen');
+      backup.tabs[0].filePath = 'Z:\\equipo-de-origen\\antigua.txt';
+      appState.trash = [];
+      appState.darkMode = false;
+      appState.showStatusBar = true;
+      const open = async (body, name) => {
+        const input = document.getElementById('hiddenFileOpenInput');
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([body], name));
+        input.files = transfer.files;
+        await handleFileOpened({ target: input });
+      };
+      await open(JSON.stringify(backup), 'Respaldo.JSON');
+      const restored = {
+        title: getActiveTab().title, active: appState.activeTabId, target: backupTab.id,
+        trash: appState.trash[0]?.title, dark: document.documentElement.classList.contains('dark'),
+        statusBar: appState.showStatusBar, profile: profileInput.value,
+        detached: appState.tabs.every(t => !t.filePath)
+      };
+      const before = JSON.stringify(getSessionSnapshot());
+      await open(JSON.stringify({tabs: []}), 'vacío.json');
+      const rejectedEmpty = before === JSON.stringify(getSessionSnapshot());
+      await open(JSON.stringify({tabs: [backupTab, backupTab]}), 'duplicado.json');
+      const rejectedDuplicate = before === JSON.stringify(getSessionSnapshot());
+      const badWidgets = [
+        make('table', {headers: ['X'], rows: [null]}),
+        make('diagram', {shapes: [null], connectors: []}),
+        make('math', {expr: {}}),
+        make('code', {lang:'javascript', code: {}})
+      ];
+      for (const html of badWidgets) {
+        await open(JSON.stringify({tabs:[{...backupTab, html}]}), 'bloque-inválido.json');
+      }
+      const rejectedWidgets = before === JSON.stringify(getSessionSnapshot());
+      await open('<ejemplo>\r\nsegunda', 'Entrada.md');
+      const imported = getPlainTextFromEditor();
+      await open('{"valor":17}', 'datos.json');
+      const ordinary = getPlainTextFromEditor();
+      await open('Hola', 'simple.txt');
+      const txtOpen = getPlainTextFromEditor();
+      return {
+        codeText, plain: payloads.txt, markdown: payloads.md, clipboard, selection, profiles,
+        html: [html.title, html.querySelector('code')?.textContent, html.querySelector('td')?.textContent,
+          html.querySelectorAll('svg.diagram-export foreignObject').length,
+          html.querySelectorAll('svg.diagram-export .diagram-connector-line').length,
+          html.querySelectorAll('button, input, textarea, [contenteditable], [oninput]').length],
+        restored, portable, rejectedEmpty, rejectedDuplicate, rejectedWidgets, imported, ordinary, txtOpen
+      };
+    } finally {
+      URL.createObjectURL = create;
+      HTMLAnchorElement.prototype.click = link;
+      writeTextToSystemClipboard = write;
+    }
+  });
+  assert.ok(results.plain.includes(results.codeText));
+  assert.equal(results.plain.split('fin();').length, 2);
+  assert.doesNotMatch(results.plain, /Lenguaje:|JavaScript|Copiar/);
+  assert.match(results.selection, /~[1-9].*tokens/);
+  assert.deepEqual(Object.keys(results.profiles).sort(), ['anthropic','deepseek','google','meta','openai','xai']);
+  assert.match(results.profiles.google, /1M/);
+  assert.match(results.profiles.anthropic, /200K/);
+  for (const id of ['openai', 'meta', 'deepseek', 'xai']) assert.match(results.profiles[id], /128K/);
+  assert.match(results.markdown, /\| Nombre \| Precio \|[\s\S]*A\\\|B/);
+  assert.ok(results.markdown.includes(String.fromCharCode(96).repeat(4) + 'javascript\n' + results.codeText));
+  assert.match(results.markdown, /1\. Nivel\n   - Subnivel/);
+  assert.match(results.markdown, /flowchart LR[\s\S]*N1 --> N2[\s\S]*N2 <--> N3/);
+  assert.ok(results.clipboard.endsWith(results.markdown));
+  assert.deepEqual(results.html, ['Prueba exportación.txt', results.codeText, 'A|B', 3, 2, 0]);
+  assert.equal(results.restored.active, results.restored.target);
+  assert.equal(results.restored.trash, 'Papelera.txt');
+  assert.equal(results.restored.dark, true);
+  assert.equal(results.restored.statusBar, false);
+  assert.equal(results.restored.profile, 'xai');
+  assert.equal(results.restored.detached && results.portable, true);
+  assert.equal(results.rejectedEmpty, true);
+  assert.equal(results.rejectedDuplicate, true);
+  assert.equal(results.rejectedWidgets, true);
+  assert.equal(results.imported, '<ejemplo>\nsegunda');
+  assert.deepEqual(JSON.parse(results.ordinary), {valor:17});
+  assert.equal(results.txtOpen, 'Hola');
+  await reload();
+  assert.equal(await run(() => getPlainTextFromEditor()), 'Hola');
+  await run(() => {
+    switchTab(appState.tabs.find(t => t.title === 'Prueba exportación.txt').id);
+    window.addEventListener('beforeprint', () => {
+      const page = document.getElementById('printedNote');
+      window.testPrinted = [page.querySelector('pre').textContent, page.querySelector('td').textContent,
+        page.querySelectorAll('svg.diagram-export foreignObject').length, page.querySelectorAll('button, select, textarea').length];
+    }, {once: true});
+  });
+  const pdf = await window.webContents.printToPDF({pageSize: 'A4', printBackground: true});
+  assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdf.length > 2000);
+  assert.deepEqual(await run(() => window.testPrinted), [results.codeText, 'A|B', 3, 0]);
+  const roundtrip = await run(async () => {
+    const widget = (kind, state) => {
+      const el = document.createElement('div');
+      el.className = kind + '-widget';
+      el.dataset.state = JSON.stringify(state);
+      return el.outerHTML;
+    };
+    const fence = String.fromCharCode(96).repeat(3);
+    const tick = String.fromCharCode(96);
+    const inputMd = '1. Principal\n   - Hija\n     1. Tercera\n2. Otra\n\n' + tick +
+      '**literal**' + tick + ' [Enlace](https://example.com)\n\n' +
+      fence + 'mermaid\nflowchart LR\n A[Inicio] --> B(("pH (aq)"))\n' + fence;
+    processOpenedFileContent('inicio.md', inputMd);
+    const ed = getActiveEditor();
+    const board = () => parseDiagramState(getActiveEditor().querySelector('.diagram-widget'));
+    const inserted = [ed.querySelectorAll('ol > li > ul > li > ol > li').length,
+      ed.querySelector('code').textContent, ed.querySelector('code b') === null, ed.querySelector('a')?.href,
+      board().shapes.map(s => s.html), board().connectors.length];
+    ed.insertAdjacentHTML('beforeend', widget('math',{mode:'physics',expr:'E=mc^2',previewOnly:true}));
+    ed.insertAdjacentHTML('beforeend', widget('code',{lang:'javascript',code:'Inicio\n'+fence+'\nFin'}));
+    ed.dispatchEvent(new Event('input',{bubbles:true}));
+    renderAll();
+    const captures = [];
+    const click = HTMLAnchorElement.prototype.click, create = URL.createObjectURL;
+    HTMLAnchorElement.prototype.click = () => {};
+    URL.createObjectURL = blob => { captures.push(blob); return 'blob:qa'; };
+    let html, md;
+    try {
+      await downloadActiveTab('html'); html = await captures.pop().text();
+      await downloadActiveTab('md'); md = await captures.pop().text();
+    } finally {
+      HTMLAnchorElement.prototype.click = click;
+      URL.createObjectURL = create;
+    }
+    function checkOpened(name, text) {
+      processOpenedFileContent(name, text);
+      const sheet = getActiveEditor();
+      return [sheet.querySelectorAll('ol > li > ul > li > ol > li').length,
+        sheet.querySelector('code').textContent, board().shapes.map(s=>s.html),
+        board().connectors.length, parseMathWidgetState(sheet.querySelector('.math-widget')),
+        parseCodeWidgetState(sheet.querySelector('.code-widget')).code];
+    }
+    return {inserted, html:checkOpened('copia.html',html), md:checkOpened('copia.md',md)};
+  });
+  assert.deepEqual(roundtrip.inserted,[1,'**literal**',true,'https://example.com/',['Inicio','pH (aq)'],1]);
+  const note = [1,'**literal**',['Inicio','pH (aq)'],1,{expr:'E=mc^2',mode:'physics',previewOnly:true},
+    'Inicio\n'+String.fromCharCode(96).repeat(3)+'\nFin'];
+  assert.deepEqual(roundtrip.html,note);
+  assert.deepEqual(roundtrip.md,note);
+  const {spawnSync} = require('node:child_process');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const flags = process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : [];
+  const child = spawnSync(process.execPath, [...flags, __filename], {
+    windowsHide:true, timeout:60000, env:{...process.env, SIMPLEPAD_NATIVE_EXPORT_QA:'1'}
+  });
+  const log = path.join(process.env.NOTAS_TEST_WORKSPACE,'native-exports-result');
+  assert.equal(child.status, 0, fs.existsSync(log) ? fs.readFileSync(log,'utf8') : String(child.error || 'La prueba de escritorio se interrumpió'));
+  assert.equal(fs.readFileSync(log,'utf8'), 'OK');
+};
+
+async function testNativeFiles() {
+  const {app, dialog, session} = require('electron');
+  const {once} = require('node:events');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const root = process.env.NOTAS_TEST_WORKSPACE;
+  if (!root) throw new Error('Falta el directorio temporal de las pruebas.');
+  app.setPath('userData', path.join(root, 'exports-native-profile'));
+  app.disableHardwareAcceleration();
+  const original = path.join(root, 'prueba.JSON');
+  const renamed = path.join(root, 'como.txt');
+  let opened = original, target = renamed, dialogs = 0;
+  dialog.showOpenDialog = async () => ({canceled:false, filePaths:[opened]});
+  dialog.showSaveDialog = async () => { dialogs++; return {canceled:false, filePath:target}; };
+  const created = once(app,'browser-window-created');
+  await app.whenReady();
+  session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']}, (_details,next)=>next({cancel:true}));
+  require('../electron/main.js');
+  const [,win] = await created;
+  win.hide();
+  const wc = win.webContents;
+  await once(wc,'did-finish-load');
+  const run = (fn, ...args) => wc.executeJavaScript('('+fn.toString()+')(...'+JSON.stringify(args)+')',true);
+  const value = '{"orden":1,"n":90071992547409931,"orden":2}';
+  await fs.writeFile(original, value);
+  await run(()=>triggerOpenFile());
+  assert.equal(await run(()=>getActiveEditor().querySelector('.code-widget textarea').value.includes('90071992547409931')),true);
+  await run(()=>quickSaveActiveTab());
+  const disk = await fs.readFile(original,'utf8');
+  assert.equal(disk.replace(/\s/g,''),value);
+  assert.ok(disk.includes('\n'));
+  assert.equal(dialogs, 0);
+  await run(async ()=>{
+    const input=getActiveEditor().querySelector('.code-widget textarea');
+    input.value='{"incompleto":';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    await quickSaveActiveTab();
+  });
+  assert.equal(await fs.readFile(original,'utf8'),disk);
+  assert.match(await run(()=>notepadToastText.textContent),/JSON/);
+  await run(()=>downloadActiveTab('txt'));
+  assert.equal((await fs.readFile(renamed,'utf8')).trim(),'{"incompleto":');
+  assert.equal(dialogs,1);
+  assert.deepEqual(await run(()=>{
+    const tab=getActiveTab();
+    const diskTab=JSON.parse(localStorage.getItem(STORAGE_KEY)).tabs.find(t=>t.id===tab.id);
+    return [tab.title,diskTab.title,tab.filePath===diskTab.filePath,notepadToastText.textContent.includes('Error')];
+  }), ['como.txt','como.txt',true,false]);
+  // Legacy backups can carry paths belonging to the computer that created them.
+  opened=path.join(root,'sesión.JSON');
+  await fs.writeFile(opened,JSON.stringify({tabs:[{id:'antigua',title:'antigua.txt',html:'<p>Restaurada</p>',filePath:original}]}));
+  await run(()=>triggerOpenFile());
+  target=path.join(root,'restaurada.txt');
+  await run(()=>quickSaveActiveTab());
+  assert.equal(dialogs,2);
+  assert.equal((await fs.readFile(target,'utf8')).trim(),'Restaurada');
+  assert.equal(await fs.readFile(original,'utf8'),disk);
+}
+
+if (process.env.SIMPLEPAD_NATIVE_EXPORT_QA === '1') {
+  const {app} = require('electron');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const log = path.join(process.env.NOTAS_TEST_WORKSPACE, 'native-exports-result');
+  testNativeFiles().then(()=>{
+    fs.writeFileSync(log,'OK');
+    app.exit(0);
+  }).catch(error=>{
+    fs.writeFileSync(log,error.stack || String(error));
+    app.exit(1);
+  });
+}

@@ -12,6 +12,7 @@
     function toggleSplitView(forceState) {
       const next = typeof forceState === 'boolean' ? forceState : !appState.splitView;
       appState.splitView = next;
+      if (!next) selectEditingPane(false);
       if (next) {
         if (!appState.splitTabId || !appState.tabs.some(t => t.id === appState.splitTabId)) {
           const other = appState.tabs.find(t => t.id !== appState.activeTabId) || appState.tabs[0];
@@ -19,6 +20,7 @@
         }
       }
       renderSplitPane();
+      saveTabsToStorage();
       const chk = document.getElementById('menuCheckSplit');
       if (chk) chk.textContent = appState.splitView ? '✓' : '';
       showToast(appState.splitView ? 'Vista dividida activada' : 'Vista dividida cerrada');
@@ -26,10 +28,16 @@
 
     function selectSplitTab(tabId) {
       appState.splitTabId = tabId;
+      selectEditingPane(true);
+      appState.savedRange = null;
+      appState.activeShapeContext = null;
+      appState.activeDiagramId = null;
       renderSplitPane();
+      saveTabsToStorage();
+      updateCursorMetrics();
     }
 
-    function renderSplitPane() {
+    function renderSplitPane(refreshContent = true) {
       const container = document.getElementById('splitPaneContainer');
       const selectEl = document.getElementById('splitTabSelect');
       const editorEl = document.getElementById('splitSheetEditor');
@@ -53,26 +61,22 @@
       ).join('');
 
       const targetTab = appState.tabs.find(t => t.id === appState.splitTabId);
+      refreshFileIndicators();
       if (targetTab) {
-        editorEl.innerHTML = targetTab.html || '<div><br></div>';
-        const px = Math.round(15 * (appState.zoomPercent / 100));
-        editorEl.style.fontSize = `${px}px`;
+        if (refreshContent || editorEl.dataset.tabId !== targetTab.id) renderSheetContent(editorEl, targetTab);
+        editorEl.style.fontSize = Math.round(17 * appState.zoomPercent / 100) + 'px';
         editorEl.style.whiteSpace = appState.wordWrap ? 'pre-wrap' : 'pre';
       }
     }
 
-    function handleSplitSheetInput() {
-      const editorEl = document.getElementById('splitSheetEditor');
-      if (!editorEl || !appState.splitTabId) return;
-      const targetTab = appState.tabs.find(t => t.id === appState.splitTabId);
-      if (!targetTab) return;
-      targetTab.html = editorEl.innerHTML;
-      saveTabsToStorage();
-      if (targetTab.id === appState.activeTabId) {
-        const mainEd = document.getElementById('liveSheetEditor');
-        if (mainEd) mainEd.innerHTML = targetTab.html;
-        updateCursorMetrics();
-      }
+    // When both panes show the same note, preserve the caret of the pane being edited.
+    function syncMatchingPane() {
+      if (!appState.splitView || appState.splitTabId !== appState.activeTabId) return;
+      const source = getActiveEditor();
+      const tab = getActiveTab();
+      if (!source || !tab || source.dataset.tabId !== tab.id) return;
+      const other = document.getElementById(editingSplitPane ? 'liveSheetEditor' : 'splitSheetEditor');
+      if (other.dataset.tabId === tab.id) renderSheetContent(other, tab);
     }
 
     // ==========================================
@@ -106,97 +110,182 @@
       runGlobalSearch();
     }
 
-    function extractPlainLinesFromHtml(htmlStr) {
-      const tmp = document.createElement('div');
-      tmp.innerHTML = htmlStr || '';
-      const text = (tmp.innerText || tmp.textContent || '').replace(/\r/g, '');
-      return text.split('\n');
+    // Index each editable line once, retaining DOM offsets across inline formatting.
+    function collectSearchLines(root) {
+      const lines = [];
+      let line = { text: '', segments: [] };
+      function finish(force = false, anchor = null) {
+        if (!line.segments.length && anchor) line.segments.push(anchor);
+        if (force || line.text) lines.push(line);
+        line = { text: '', segments: [] };
+      }
+      function visit(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const text = node.data;
+          if (/^\s*\n\s*$/.test(text) && node.parentElement === root) return;
+          let offset = 0;
+          const widget = node.parentElement?.closest('.math-widget');
+          const input = widget?.querySelector('textarea.math-input-layer');
+          for (const piece of text.split('\n')) {
+            if (offset) finish(true);
+            line.segments.push({ node, offset, start: line.text.length, end: line.text.length + piece.length, input, widget });
+            line.text += piece;
+            offset += piece.length + 1;
+          }
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.matches('br')) {
+          const offset = Array.prototype.indexOf.call(node.parentNode.childNodes, node);
+          finish(true, {node: node.parentNode, offset, start: 0, end: 0});
+          return;
+        }
+        if (node.matches('button, select, input, textarea, svg, script, style, [hidden]')) return;
+        if (node.matches('.math-widget')) {
+          finish();
+          const source = node.querySelector('.math-search-layer');
+          if (source) visit(source);
+          else {
+            const pre = document.createElement('pre');
+            pre.append(document.createTextNode(parseMathWidgetState(node).expr));
+            visit(pre);
+          }
+          return;
+        }
+        if (node.matches('.diagram-widget, .table-widget, .code-widget')) {
+          finish();
+          const parts = node.querySelectorAll('.diagram-shape-text, th, td, .code-highlight-layer');
+          if (parts.length) {
+            for (const part of parts) visit(part);
+          } else {
+            // A newly imported widget may only have its serialized content.
+            const block = document.createElement('div');
+            if (node.matches('.code-widget')) {
+              block.textContent = parseCodeWidgetState(node).code + '\n';
+              visit(block);
+            } else if (node.matches('.table-widget')) {
+              const {headers, rows} = parseTableState(node);
+              for (const cell of [...headers, ...rows.flat()]) { block.innerHTML = cell; visit(block); }
+            } else {
+              for (const shape of parseDiagramState(node).shapes) {
+                if (typeof shape.html === 'string') block.innerHTML = shape.html;
+                else block.textContent = shape.text || '';
+                visit(block);
+              }
+            }
+          }
+          return;
+        }
+        const block = node.matches('div, p, h1, h2, h3, h4, h5, h6, li, blockquote, th, td, pre, section, article');
+        if (block) finish();
+        const previous = lines.length;
+        for (const child of node.childNodes) visit(child);
+        if (block) finish(lines.length === previous, {node, offset: 0, start: 0, end: 0});
+      }
+      for (const child of root.childNodes) visit(child);
+      finish();
+      if (!lines.length && root.nodeType === Node.ELEMENT_NODE) finish(true, {node: root, offset: 0, start: 0, end: 0});
+      return lines;
+    }
+
+    function literalSearchPattern(query) {
+      return query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function collectSearchMatches(root, regex) {
+      if (!root || !regex) return [];
+      const matches = [];
+      collectSearchLines(root).forEach((line, lineIndex) => {
+        for (const match of line.text.matchAll(regex)) {
+          const start = match.index, end = start + match[0].length;
+          const segments = start === end
+            ? [line.segments.find(s => s.start <= start && start <= s.end)].filter(Boolean)
+            : line.segments.filter(s => s.start < s.end && s.start < end && s.end > start);
+          const parts = segments.map(s => ({
+            node: s.node, widget: s.widget, input: s.input,
+            start: s.offset + Math.max(start - s.start, 0),
+            end: s.offset + Math.min(end, s.end) - s.start
+          }));
+          if (parts.length) matches.push({ parts, line: line.text, lineIndex, start, end });
+        }
+      });
+      return matches;
+    }
+
+    function searchMatchCount(count) {
+      return count + ' ' + t(count === 1 ? 'coincidencia' : 'coincidencias', count === 1 ? 'match' : 'matches');
     }
 
     function runGlobalSearch() {
-      const input = document.getElementById('globalSearchInput');
-      const resultsEl = document.getElementById('globalSearchResults');
-      const statusEl = document.getElementById('globalSearchStatus');
-      if (!input || !resultsEl || !statusEl) return;
-
-      const query = input.value;
-      if (!query.trim()) {
-        resultsEl.innerHTML = `<div class="h-full flex items-center justify-center text-slate-400 dark:text-zinc-500 text-xs select-none">Ingresá un término para buscar en todas las pestañas.</div>`;
-        statusEl.textContent = `${appState.tabs.length} pestaña${appState.tabs.length === 1 ? '' : 's'} abierta${appState.tabs.length === 1 ? '' : 's'}`;
-        return;
-      }
-
-      const needle = appState.globalSearchCase ? query : query.toLowerCase();
-      let totalMatches = 0;
-      let matchedFiles = 0;
-      let htmlOut = '';
-
-      appState.tabs.forEach(tab => {
-        const lines = extractPlainLinesFromHtml(tab.html || '');
-        const fileHits = [];
-        lines.forEach((line, idx) => {
-          const hay = appState.globalSearchCase ? line : line.toLowerCase();
-          const pos = hay.indexOf(needle);
-          if (pos !== -1) {
-            fileHits.push({ lineNum: idx + 1, lineText: line.trim(), pos });
-          }
-        });
-
-        if (fileHits.length > 0) {
-          matchedFiles++;
-          totalMatches += fileHits.length;
-          htmlOut += `
-            <div class="border-b border-slate-200/80 dark:border-zinc-800">
-              <div class="px-3 py-1.5 bg-slate-50 dark:bg-[#18181c] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center justify-between">
-                <span>${escapeHtml(tab.title || 'Sin título.txt')}</span>
-                <span class="text-[10px] font-normal text-slate-400">${fileHits.length} coincidencia${fileHits.length === 1 ? '' : 's'}</span>
-              </div>
-              <div class="divide-y divide-slate-100 dark:divide-zinc-800/60">
-                ${fileHits.map(hit => {
-                  const safeLine = escapeHtml(hit.lineText.slice(0, 140));
-                  const safeQ = escapeHtml(query).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                  const highlighted = safeLine.replace(new RegExp(safeQ, appState.globalSearchCase ? 'g' : 'gi'), m => `<mark class="bg-yellow-200 dark:bg-yellow-500/40 text-slate-900 dark:text-white rounded-xs px-0.5">${m}</mark>`);
-                  return `
-                    <button type="button" onclick="jumpToGlobalSearchMatch('${tab.id}', '${encodeURIComponent(query)}')" class="w-full px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-sky-950/30 flex items-baseline gap-2.5 transition">
-                      <span class="text-[10px] text-slate-400 shrink-0 w-10">Lín ${hit.lineNum}</span>
-                      <span class="text-[11.5px] text-slate-700 dark:text-zinc-300 truncate">${highlighted}</span>
-                    </button>
-                  `;
-                }).join('')}
-              </div>
-            </div>
-          `;
+      const query = document.getElementById('globalSearchInput').value;
+      const results = document.getElementById('globalSearchResults');
+      const status = document.getElementById('globalSearchStatus');
+      results.replaceChildren();
+      let total = 0, files = 0;
+      if (query.trim()) {
+        const regex = new RegExp(literalSearchPattern(query), appState.globalSearchCase ? 'g' : 'gi');
+        for (const tab of appState.tabs) {
+          const root = document.createElement('div');
+          root.innerHTML = tab.html || '';
+          const hits = collectSearchMatches(root, regex);
+          if (!hits.length) continue;
+          total += hits.length;
+          files++;
+          const group = document.createElement('div');
+          group.className = 'border-b border-slate-200/80 dark:border-zinc-800';
+          const heading = document.createElement('div');
+          heading.className = 'px-3 py-1.5 bg-slate-50 dark:bg-zinc-900 text-[11px] font-semibold';
+          heading.textContent = `${tab.title || t('Sin título.txt', 'Untitled.txt')} · ${searchMatchCount(hits.length)}`;
+          group.append(heading);
+          hits.forEach((hit, idx) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'w-full px-3 py-1.5 text-left hover:bg-sky-50 dark:hover:bg-zinc-800 flex items-baseline gap-2.5';
+            const label = document.createElement('span');
+            label.className = 'text-[10px] text-slate-400 shrink-0';
+            label.textContent = `${t('Lín', 'Line')} ${hit.lineIndex + 1}`;
+            const snippet = document.createElement('span');
+            snippet.className = 'truncate';
+            const mark = document.createElement('mark');
+            mark.textContent = hit.line.slice(hit.start, hit.end);
+            snippet.append(hit.line.slice(Math.max(0, hit.start - 55), hit.start), mark, hit.line.slice(hit.end, hit.end + 80));
+            button.append(label, snippet);
+            button.onclick = () => jumpToGlobalSearchMatch(tab.id, query, idx);
+            group.append(button);
+          });
+          results.append(group);
         }
-      });
-
-      if (totalMatches === 0) {
-        resultsEl.innerHTML = `<div class="h-full flex items-center justify-center text-slate-400 dark:text-zinc-500 text-xs select-none">Sin coincidencias para "${escapeHtml(query)}".</div>`;
-      } else {
-        resultsEl.innerHTML = htmlOut;
       }
-      statusEl.textContent = `${totalMatches} coincidencia${totalMatches === 1 ? '' : 's'} en ${matchedFiles} archivo${matchedFiles === 1 ? '' : 's'}`;
+      if (!total) {
+        const empty = document.createElement('div');
+        empty.className = 'h-full flex items-center justify-center text-slate-400 text-xs';
+        empty.textContent = query.trim()
+          ? t(`Sin coincidencias para “${query}”.`, `No matches for “${query}”.`)
+          : t('Ingresá un término para buscar en todas las pestañas.', 'Enter a search term to search all open tabs.');
+        results.append(empty);
+      }
+      status.textContent = query.trim()
+        ? `${searchMatchCount(total)} ${t('en', 'in')} ${files} ${t('archivo', 'file')}${files === 1 ? '' : 's'}`
+        : `${appState.tabs.length} ${t('pestaña', 'tab')}${appState.tabs.length === 1 ? '' : 's'}`;
     }
 
-    function jumpToGlobalSearchMatch(tabId, encodedQuery) {
-      const q = decodeURIComponent(encodedQuery || '');
+    function jumpToGlobalSearchMatch(tabId, query, index) {
       closeGlobalSearchModal();
       switchTab(tabId);
-      if (q) {
-        toggleFindReplaceBar(true);
-        const fi = document.getElementById('findInput');
-        if (fi) {
-          fi.value = q;
-          runFindPreview();
-          findNextMatch();
-        }
-      }
+      if (appState.findUseRegex) toggleFindOption('regex');
+      if (appState.findCaseSensitive !== appState.globalSearchCase) toggleFindOption('case');
+      document.getElementById('findInput').value = query;
+      toggleFindReplaceBar(true, false);
+      selectFindMatch(index, true);
     }
 
     function downloadAllTabsBackup() {
+      purgeExpiredTrash();
       const payload = JSON.stringify({
         exportedAt: new Date().toISOString(),
-        tabs: appState.tabs,
-        trash: appState.trash
+        ...getSessionSnapshot(),
+        tabs: portableNotes(appState.tabs),
+        trash: portableNotes(appState.trash)
       }, null, 2);
       const blob = new Blob([payload], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob);
@@ -224,6 +313,7 @@
       document.querySelectorAll('.diagram-shape.shape-find-match').forEach(el => {
         el.classList.remove('shape-find-match');
       });
+      document.querySelectorAll('.math-widget.math-find-current').forEach(el => el.classList.remove('math-find-current'));
     }
 
     function toggleReplaceSection(forceOpen) {
@@ -313,245 +403,172 @@
       }
     }
 
-    function collectFindMatchesInEditor(regex) {
-      const editor = document.getElementById('liveSheetEditor');
-      if (!editor || !regex) return [];
-      const matches = [];
-      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
-      let node;
-      while ((node = walker.nextNode())) {
-        if (!node.nodeValue) continue;
-        if (node.parentElement && (node.parentElement.closest('.diagram-toolbar') || node.parentElement.closest('.code-widget'))) continue;
-        regex.lastIndex = 0;
-        let m;
-        while ((m = regex.exec(node.nodeValue)) !== null) {
-          if (m[0].length === 0) {
-            regex.lastIndex++;
-            continue;
-          }
-          matches.push({ node, start: m.index, end: m.index + m[0].length, text: m[0] });
-        }
-      }
-      return matches;
+    function findDomRange(match) {
+      const r = document.createRange();
+      const first = match.parts[0], last = match.parts[match.parts.length - 1];
+      r.setStart(first.node, first.start);
+      r.setEnd(last.node, last.end);
+      return r;
     }
 
-    function paintLiveFindHighlights() {
+    function selectFindMatch(index, scroll = false) {
       clearLiveFindHighlights();
-      if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return;
-      if (!findMatchRanges.length) return;
-      const allRanges = [];
-      let curRange = null;
-      findMatchRanges.forEach((m, idx) => {
-        try {
-          const r = document.createRange();
-          r.setStart(m.node, m.start);
-          r.setEnd(m.node, m.end);
-          allRanges.push(r);
-          if (idx === findCurrentIdx) curRange = r;
-        } catch (e) {}
-      });
-      if (allRanges.length) CSS.highlights.set('find-all', new Highlight(...allRanges));
-      if (curRange) CSS.highlights.set('find-current', new Highlight(curRange));
-      const curMatch = findMatchRanges[findCurrentIdx];
-      if (curMatch && curMatch.node && curMatch.node.parentElement) {
-        const shapeEl = curMatch.node.parentElement.closest('.diagram-shape');
-        if (shapeEl) shapeEl.classList.add('shape-find-match');
+      const count = findMatchRanges.length;
+      findCurrentIdx = count ? Math.min(count - 1, Math.max(0, index)) : -1;
+      document.getElementById('findMatchCounter').textContent = count ? `${findCurrentIdx + 1}/${count}` : '0/0';
+      const checked = count && findMatchRanges.every(matchIsHighlighted);
+      document.getElementById('checkFindMultiHl').textContent = checked ? '✓' : '';
+      if (!count) return;
+      const current = findMatchRanges[findCurrentIdx];
+      const first = current.parts[0].node;
+      const el = first.nodeType === Node.ELEMENT_NODE ? first : first.parentElement;
+      el.closest('.diagram-shape')?.classList.add('shape-find-match');
+      el.closest('.math-widget')?.classList.add('math-find-current');
+      if (typeof Highlight !== 'undefined' && CSS.highlights) {
+        const all = new Highlight();
+        for (const match of findMatchRanges) all.add(findDomRange(match));
+        CSS.highlights.set('find-all', all);
+        CSS.highlights.set('find-current', new Highlight(findDomRange(current)));
       }
+      if (scroll) el.scrollIntoView({block: 'center', behavior: 'smooth'});
     }
 
-    function scrollMatchIntoView(matchObj) {
-      if (!matchObj || !matchObj.node) return;
-      try {
-        const r = document.createRange();
-        r.setStart(matchObj.node, matchObj.start);
-        r.setEnd(matchObj.node, matchObj.end);
-        const rect = r.getBoundingClientRect();
-        if (rect && rect.height > 0 && matchObj.node.parentElement) {
-          matchObj.node.parentElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      } catch (e) {}
-    }
-
-    function runFindPreview() {
-      const input = document.getElementById('findInput');
-      const counter = document.getElementById('findMatchCounter');
-      const query = input ? input.value : '';
-      if (!query) {
-        findMatchRanges = [];
-        findCurrentIdx = -1;
-        clearLiveFindHighlights();
-        if (counter) counter.textContent = '0/0';
-        return;
-      }
+    function runFindPreview(index = 0) {
+      const query = document.getElementById('findInput').value;
       const regex = buildSearchRegex(query, true);
-      if (!regex) {
-        findMatchRanges = [];
-        findCurrentIdx = -1;
-        clearLiveFindHighlights();
-        if (counter) counter.textContent = 'Err';
-        return;
-      }
-      findMatchRanges = collectFindMatchesInEditor(regex);
-      findCurrentIdx = findMatchRanges.length > 0 ? 0 : -1;
-      if (counter) {
-        counter.textContent = findMatchRanges.length > 0
-          ? `${findCurrentIdx + 1}/${findMatchRanges.length}`
-          : '0/0';
-      }
-      paintLiveFindHighlights();
-      updateMultiHighlightCheckIndicator();
+      findMatchRanges = collectSearchMatches(getActiveEditor(), regex);
+      selectFindMatch(index);
+      if (query && !regex) document.getElementById('findMatchCounter').textContent = 'Err';
     }
 
     function findNextMatch() {
-      const query = document.getElementById('findInput').value;
-      if (!query) return;
-      if (findMatchRanges.length === 0) runFindPreview();
-      if (findMatchRanges.length === 0) {
-        showToast('No se encontraron coincidencias');
-        return;
-      }
-      findCurrentIdx = (findCurrentIdx + 1) % findMatchRanges.length;
-      const counter = document.getElementById('findMatchCounter');
-      if (counter) counter.textContent = `${findCurrentIdx + 1}/${findMatchRanges.length}`;
-      paintLiveFindHighlights();
-      scrollMatchIntoView(findMatchRanges[findCurrentIdx]);
+      if (findMatchRanges.length) selectFindMatch((findCurrentIdx + 1) % findMatchRanges.length, true);
     }
 
     function findPrevMatch() {
-      const query = document.getElementById('findInput').value;
-      if (!query) return;
-      if (findMatchRanges.length === 0) runFindPreview();
-      if (findMatchRanges.length === 0) {
-        showToast('No se encontraron coincidencias');
-        return;
-      }
-      findCurrentIdx = (findCurrentIdx - 1 + findMatchRanges.length) % findMatchRanges.length;
-      const counter = document.getElementById('findMatchCounter');
-      if (counter) counter.textContent = `${findCurrentIdx + 1}/${findMatchRanges.length}`;
-      paintLiveFindHighlights();
-      scrollMatchIntoView(findMatchRanges[findCurrentIdx]);
+      const count = findMatchRanges.length;
+      if (count) selectFindMatch((findCurrentIdx - 1 + count) % count, true);
     }
 
-    function unwrapHighlightSpan(span) {
-      if (!span || !span.parentNode) return false;
-      const parent = span.parentNode;
-      while (span.firstChild) {
-        parent.insertBefore(span.firstChild, span);
-      }
-      parent.removeChild(span);
-      parent.normalize();
-      syncDiagramStateForDomNode(parent);
-      return true;
+    function matchIsHighlighted(match) {
+      return match.start < match.end && match.parts.every(part => getEnclosingHighlightElement(part.node, getActiveEditor()));
     }
 
-    function getEnclosingYellowSpan(node) {
-      if (!node) return null;
-      const el = node.nodeType === 3 ? node.parentElement : node;
-      if (!el) return null;
-      return el.closest('span.hl-yellow');
-    }
-
-    function updateMultiHighlightCheckIndicator() {
-      const chk = document.getElementById('checkFindMultiHl');
-      if (!chk) return;
-      const allHighlighted = findMatchRanges.length > 0 && findMatchRanges.every(m => Boolean(getEnclosingYellowSpan(m.node)));
-      chk.textContent = allHighlighted ? '✓' : '';
-    }
-
-    function wrapMatchWithYellowHighlight(matchObj, isMulti) {
-      if (!matchObj || !matchObj.node || !document.body.contains(matchObj.node)) return false;
-      if (getEnclosingYellowSpan(matchObj.node)) return false;
-      try {
-        const r = document.createRange();
-        r.setStart(matchObj.node, matchObj.start);
-        r.setEnd(matchObj.node, matchObj.end);
+    function toggleHighlightPart(part, remove) {
+      const {node, start, end} = part;
+      const mark = getEnclosingHighlightElement(node, getActiveEditor());
+      if (!!mark !== remove) return;
+      const range = document.createRange();
+      if (!remove) {
+        range.setStart(node, start);
+        range.setEnd(node, end);
         const span = document.createElement('span');
         span.className = 'hl-yellow';
-        if (isMulti) span.setAttribute('data-multi-hl', 'true');
-        span.style.backgroundColor = '#fef08a';
-        span.style.color = '#0f172a';
-        r.surroundContents(span);
-        syncDiagramStateForDomNode(span);
-        return true;
-      } catch (e) {
-        return false;
+        range.surroundContents(span);
+        return;
+      }
+      // Retain the formatting and the highlight on either side of the exact match.
+      if (end < node.length) node.splitText(end);
+      const selected = start ? node.splitText(start) : node;
+      range.selectNodeContents(mark);
+      range.setStartAfter(selected);
+      const right = mark.cloneNode(false);
+      right.append(range.extractContents());
+      range.selectNodeContents(mark);
+      range.setStartBefore(selected);
+      const plain = mark.tagName === 'MARK' ? document.createElement('span') : mark.cloneNode(false);
+      plain.classList.remove('hl-yellow');
+      plain.style.backgroundColor = '';
+      if (plain.style.color === 'rgb(15, 23, 42)') plain.style.color = '';
+      plain.append(range.extractContents());
+      const middle = plain.tagName === 'SPAN' && !plain.className && !plain.style.cssText
+        ? Array.from(plain.childNodes) : [plain];
+      mark.after(...middle, ...(right.textContent ? [right] : []));
+      if (!mark.textContent) mark.remove();
+    }
+
+    function saveCodeFindMarks(widget) {
+      const pre = widget.querySelector('.code-highlight-layer, .math-search-layer');
+      const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+      const ranges = [];
+      let node, offset = 0;
+      while ((node = walker.nextNode())) {
+        if (node.length && getEnclosingHighlightElement(node, pre)) ranges.push([offset, offset + node.length]);
+        offset += node.length;
+      }
+      if (ranges.length) widget.setAttribute('data-search-marks', JSON.stringify(ranges));
+      else widget.removeAttribute('data-search-marks');
+    }
+
+    function restoreCodeFindMarks(widget) {
+      const raw = widget.getAttribute('data-search-marks');
+      if (!raw) return;
+      let ranges;
+      try { ranges = JSON.parse(raw); } catch { return; }
+      if (!Array.isArray(ranges)) return;
+      const pre = widget.querySelector('.code-highlight-layer, .math-search-layer');
+      const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+      let node, offset = 0;
+      const parts = [];
+      while ((node = walker.nextNode())) {
+        for (const pair of ranges) {
+          if (!Array.isArray(pair) || !pair.every(Number.isInteger)) continue;
+          const start = Math.max(0, pair[0] - offset), end = Math.min(node.length, pair[1] - offset);
+          if (start < end) parts.push({node, start, end});
+        }
+        offset += node.length;
+      }
+      for (const part of parts.reverse()) toggleHighlightPart(part, false);
+    }
+
+    function syncSearchWidgets(widgets, replaced) {
+      for (const widget of widgets) {
+        if (widget.matches('.table-widget')) saveTableStateFromDOM(widget);
+        else if (widget.matches('.diagram-widget')) {
+          for (const shape of widget.querySelectorAll('.diagram-shape')) syncDiagramStateForDomNode(shape);
+        } else if (widget.matches('.math-widget')) {
+          saveCodeFindMarks(widget);
+          if (replaced) {
+            const input = widget.querySelector('textarea');
+            input.value = widget.querySelector('.math-search-layer').textContent;
+            handleMathWidgetInput(widget.getAttribute('data-math-id'), input);
+          }
+        } else {
+          saveCodeFindMarks(widget);
+          if (!replaced) continue;
+          const marks = widget.getAttribute('data-search-marks');
+          const source = widget.querySelector('.code-highlight-layer').textContent;
+          const ta = widget.querySelector('textarea');
+          ta.value = source.endsWith('\n') ? source.slice(0, -1) : source;
+          handleCodeWidgetInput(widget.getAttribute('data-code-id'), ta);
+          if (marks) { widget.setAttribute('data-search-marks', marks); restoreCodeFindMarks(widget); }
+        }
       }
     }
 
-    function highlightCurrentFindMatch() {
-      const query = document.getElementById('findInput').value;
-      if (!query) {
-        showToast('Escribí una palabra primero');
-        return;
+    function toggleFindHighlight(all) {
+      const index = findCurrentIdx;
+      const selected = all ? findMatchRanges : findMatchRanges.slice(index, index + 1);
+      const matches = selected.filter(match => match.start < match.end);
+      if (!matches.length) { showToast(t('No hay texto para resaltar', 'No text to highlight')); return; }
+      const remove = matches.every(matchIsHighlighted);
+      const affected = new Set();
+      for (const match of [...matches].reverse()) {
+        for (const part of [...match.parts].reverse()) {
+          const widget = part.node.parentElement.closest('.table-widget, .diagram-widget, .code-widget, .math-widget');
+          if (widget) affected.add(widget);
+          toggleHighlightPart(part, remove);
+        }
       }
-      if (findMatchRanges.length === 0) runFindPreview();
-      if (findMatchRanges.length === 0) {
-        showToast('No hay coincidencias para resaltar');
-        return;
-      }
-      const idx = findCurrentIdx >= 0 ? findCurrentIdx : 0;
-      const target = findMatchRanges[idx];
-      const existingSpan = getEnclosingYellowSpan(target.node);
-      if (existingSpan) {
-        unwrapHighlightSpan(existingSpan);
-        handleLiveSheetInput();
-        runFindPreview();
-        { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
-      showToast('Resaltado quitado');
-        return;
-      }
-      const ok = wrapMatchWithYellowHighlight(target, false);
-      if (ok) {
-        handleLiveSheetInput();
-        runFindPreview();
-        { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
-      showToast('Palabra resaltada en amarillo');
-      }
+      syncSearchWidgets(affected, false);
+      handleLiveSheetInput();
+      scheduleHistorySnapshot(getActiveTab().id, true);
+      runFindPreview(index);
+      showToast(remove ? t('Resaltado quitado', 'Highlight removed') : t('Resaltado aplicado', 'Highlight applied'));
     }
 
-    function highlightAllFindMatches() {
-      const query = document.getElementById('findInput').value;
-      if (!query) {
-        showToast('Escribí una palabra primero');
-        return;
-      }
-      const regex = buildSearchRegex(query, true);
-      if (!regex) return;
-      const matches = collectFindMatchesInEditor(regex);
-      if (matches.length === 0) {
-        showToast('No hay coincidencias para resaltar');
-        return;
-      }
-
-      // Toggle behavior: if all matches are already highlighted, unwrap them back to normal!
-      const alreadyAllHighlighted = matches.every(m => Boolean(getEnclosingYellowSpan(m.node)));
-      if (alreadyAllHighlighted) {
-        const spansToUnwrap = new Set();
-        matches.forEach(m => {
-          const sp = getEnclosingYellowSpan(m.node);
-          if (sp) spansToUnwrap.add(sp);
-        });
-        let removed = 0;
-        spansToUnwrap.forEach(sp => {
-          if (unwrapHighlightSpan(sp)) removed++;
-        });
-        handleLiveSheetInput();
-        runFindPreview();
-        showToast(`Resaltado múltiple quitado (${removed})`);
-        return;
-      }
-
-      // Otherwise highlight all unhighlighted matches in reverse order so offsets stay valid
-      let count = 0;
-      for (let i = matches.length - 1; i >= 0; i--) {
-        if (wrapMatchWithYellowHighlight(matches[i], true)) count++;
-      }
-      if (count > 0) {
-        handleLiveSheetInput();
-        runFindPreview();
-        showToast(`${count} coincidencia${count === 1 ? '' : 's'} resaltada${count === 1 ? '' : 's'}`);
-      }
-    }
+    function highlightCurrentFindMatch() { toggleFindHighlight(false); }
+    function highlightAllFindMatches() { toggleFindHighlight(true); }
 
     function openShortcutsGuideModal(sectionId) {
       closeAllMenus();
@@ -569,88 +586,50 @@
       if (modal) modal.classList.add('hidden');
     }
 
-    function replaceAcrossBlocksAndNodes(editor, regex, singleRegex, replacement, onlyFirst) {
-      let replacedCount = 0;
-      const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
-      const nodes = [];
-      let current;
-      while ((current = walker.nextNode())) {
-        if (current.parentElement && (current.parentElement.closest('.diagram-toolbar') || current.parentElement.closest('.code-widget'))) continue;
-        nodes.push(current);
-      }
-      for (let i = 0; i < nodes.length; i++) {
-        const n = nodes[i];
-        if (regex.test(n.nodeValue)) {
-          if (onlyFirst) {
-            n.nodeValue = n.nodeValue.replace(singleRegex, replacement);
-            syncDiagramStateForDomNode(n);
-            replacedCount = 1;
-            break;
-          } else {
-            const matches = n.nodeValue.match(regex) || [];
-            replacedCount += matches.length;
-            n.nodeValue = n.nodeValue.replace(regex, replacement);
-            syncDiagramStateForDomNode(n);
-          }
-        }
-      }
-      if (!onlyFirst || replacedCount === 0) {
-        const blocks = editor.querySelectorAll('div, li, p, td, th, pre');
-        const targets = blocks.length > 0 ? Array.from(blocks) : [editor];
-        for (let b = 0; b < targets.length; b++) {
-          const blk = targets[b];
-          if (blk.closest('.diagram-widget') || blk.closest('.code-widget') || blk.closest('.table-widget')) continue;
-          if (blk.querySelector('div, ul, ol, table')) continue;
-          const plainBlk = blk.innerText || '';
-          if (regex.test(plainBlk)) {
-            if (onlyFirst) {
-              blk.innerText = plainBlk.replace(singleRegex, replacement);
-              replacedCount = 1;
-              break;
-            } else {
-              const m = plainBlk.match(regex) || [];
-              replacedCount += m.length;
-              blk.innerText = plainBlk.replace(regex, replacement);
-            }
-          }
-        }
-      }
-      return replacedCount;
-    }
-
-    function replaceNextMatch() {
+    function replaceFindMatches(all) {
       const query = document.getElementById('findInput').value;
       const replacement = document.getElementById('replaceInput').value;
-      const editor = document.getElementById('liveSheetEditor');
-      if (!query || !editor) return;
-      const regex = buildSearchRegex(query, true);
-      const singleRegex = buildSearchRegex(query, false);
-      if (!regex || !singleRegex) return;
-      const count = replaceAcrossBlocksAndNodes(editor, regex, singleRegex, replacement, true);
-      if (count > 0) {
-        handleLiveSheetInput();
-        showToast('1 coincidencia reemplazada');
-      } else {
-        showToast('No hay coincidencias');
+      const previous = findCurrentIdx;
+      runFindPreview(previous);
+      if (!findMatchRanges.length) { showToast(t('No hay coincidencias', 'No matches')); return; }
+      const regex = buildSearchRegex(query, false);
+      const sticky = new RegExp(regex.source, regex.flags + 'y');
+      const matches = all ? findMatchRanges : [findMatchRanges[findCurrentIdx]];
+      const affected = new Set();
+      let nextOffset = 0;
+      for (const match of [...matches].reverse()) {
+        let text = replacement;
+        if (appState.findUseRegex) {
+          sticky.lastIndex = match.start;
+          const updated = match.line.replace(sticky, replacement);
+          text = updated.slice(match.start, updated.length - (match.line.length - match.end));
+        }
+        nextOffset = match.start + text.length;
+        match.parts.forEach((part, index) => {
+          const host = part.node.nodeType === Node.ELEMENT_NODE ? part.node : part.node.parentElement;
+          const widget = host.closest('.table-widget, .diagram-widget, .code-widget, .math-widget');
+          if (widget) affected.add(widget);
+          if (part.node.nodeType === Node.TEXT_NODE) {
+            part.node.replaceData(part.start, part.end - part.start, index ? '' : text);
+          } else if (text) {
+            const range = findDomRange(match);
+            range.insertNode(document.createTextNode(text));
+          }
+        });
       }
+      syncSearchWidgets(affected, true);
+      handleLiveSheetInput();
+      scheduleHistorySnapshot(getActiveTab().id, true);
+      runFindPreview(previous);
+      if (!all && findMatchRanges.length) {
+        const next = findMatchRanges.findIndex(m => m.lineIndex > matches[0].lineIndex || (m.lineIndex === matches[0].lineIndex && m.start >= nextOffset));
+        selectFindMatch(next < 0 ? 0 : next);
+      }
+      showToast(`${searchMatchCount(matches.length)} ${t(matches.length === 1 ? 'reemplazada' : 'reemplazadas', 'replaced')}`);
     }
 
-    function replaceAllMatches() {
-      const query = document.getElementById('findInput').value;
-      const replacement = document.getElementById('replaceInput').value;
-      const editor = document.getElementById('liveSheetEditor');
-      if (!query || !editor) return;
-      const regex = buildSearchRegex(query, true);
-      const singleRegex = buildSearchRegex(query, false);
-      if (!regex || !singleRegex) return;
-      const count = replaceAcrossBlocksAndNodes(editor, regex, singleRegex, replacement, false);
-      if (count > 0) {
-        handleLiveSheetInput();
-        showToast(`✓ ${count} coincidencias reemplazadas`);
-      } else {
-        showToast('No hay coincidencias');
-      }
-    }
+    function replaceNextMatch() { replaceFindMatches(false); }
+    function replaceAllMatches() { replaceFindMatches(true); }
 
     // ==========================================
     // THEME (INSIDE VER MENU) & SHORTCUTS
@@ -665,6 +644,7 @@
       const isWin98 = appState.uiStyle !== 'modern';
       root.classList.toggle('theme-win98', isWin98);
       root.classList.toggle('theme-modern', !isWin98);
+      syncDesktopTitleBarOverlay();
 
       const checkDark = document.getElementById('menuCheckDarkMode');
       if (checkDark) checkDark.textContent = appState.darkMode ? '✓' : '';
@@ -696,7 +676,6 @@
     function setUiStyle(styleName) {
       appState.uiStyle = styleName === 'modern' ? 'modern' : 'win98';
       applyTheme();
-      syncDesktopTitleBarOverlay();
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
       renderTabsStrip();
       saveTabsToStorage();
@@ -718,7 +697,6 @@
     function toggleTheme() {
       appState.darkMode = !appState.darkMode;
       applyTheme();
-      syncDesktopTitleBarOverlay();
       saveTabsToStorage();
       showToast(appState.darkMode ? t('🌙 Modo oscuro activado', '🌙 Dark mode enabled') : t('☀️ Modo claro activado', '☀️ Light mode enabled'));
     }
@@ -735,17 +713,19 @@
     }
 
     function renderAll() {
+      selectEditingPane(false);
       renderTabsStrip();
       renderActiveSheet();
       renderSplitPane();
     }
 
     window.addEventListener('keydown', function(e) {
+      if (e.target.closest?.('dialog[open]')) return;
       // Unified Undo / Redo (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z) across text, tables, diagrams, and code blocks
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();
         const activeEl = document.activeElement;
-        const inModalInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') && !activeEl.closest('#liveSheetEditor');
+        const inModalInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') && !activeEl.closest('#liveSheetEditor, #splitSheetEditor');
         if (!inModalInput) {
           if (k === 'z' && !e.shiftKey) {
             e.preventDefault();
@@ -780,7 +760,7 @@
             return;
           }
           if ((e.ctrlKey || e.metaKey) && keyLow === 'v') {
-            if (appState.copiedDiagramShape) {
+            if (appState.copiedDiagramItem || appState.copiedWidget) {
               e.preventDefault();
               pasteInDiagram(appState.activeDiagramId);
               return;
@@ -825,6 +805,14 @@
       } else if (e.key === 'Escape') {
         closeGlobalSearchModal();
         closeShortcutsGuideModal();
+        closeTrashModal();
+        closeRenameTabModal();
+        closeCommandPalette();
+        closeWordAutocomplete();
+        closeScienceAutocomplete();
+        closeTabContextMenu();
+        closeDiagramContextMenu();
+        closeTokenCalculator();
         closeScienceCommandsModal();
         const bar = document.getElementById('findReplaceBar');
         if (bar && !bar.classList.contains('hidden')) {
@@ -874,7 +862,7 @@
           }
         });
       }
-      if (!e.target.closest('.diagram-widget') && !e.target.closest('nav')) {
+      if (!e.target.closest('.diagram-widget, #diagramContextMenu, nav')) {
         setActiveDiagramFocus(null);
       }
     });
@@ -919,7 +907,10 @@
       closeScienceAutocomplete();
     }, true);
 
-        function bootSimplePad() {
+    function bootSimplePad() {
+      if (window.simplePadDesktop?.version) {
+        document.getElementById('appVersion').textContent = window.simplePadDesktop.version;
+      }
       loadSavedTabs();
       applyTheme();
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
@@ -930,16 +921,6 @@
           new ResizeObserver(() => scheduleLineNumbersUpdate()).observe(edForObs);
         }
       }
-      // Load optional web fonts lazily AFTER first paint so startup is never blocked
-      setTimeout(() => {
-        if (navigator.onLine && !document.getElementById('simplePadWebFonts')) {
-          const link = document.createElement('link');
-          link.id = 'simplePadWebFonts';
-          link.rel = 'stylesheet';
-          link.href = 'https://fonts.googleapis.com/css2?family=Saira:wght@400;600;700&family=Share+Tech+Mono&display=swap';
-          document.head.appendChild(link);
-        }
-      }, 250);
     }
 
     if (document.readyState === 'loading') {

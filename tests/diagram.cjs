@@ -1,0 +1,237 @@
+const assert = require('node:assert/strict');
+
+module.exports = async function testDiagramsAndTables({ run, key }) {
+  const table = await run(() => {
+    // Keep desktop clipboard contents intact while checking both copy paths.
+    let clipboardText;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText = async text => { clipboardText = text; };
+    }
+    const exec = document.execCommand.bind(document);
+    document.execCommand = (command, ...args) => {
+      if (command !== 'copy') return exec(command, ...args);
+      clipboardText = document.activeElement.value;
+      return true;
+    };
+    createNewTab();
+    insertTableInSheet();
+    const editor = getActiveEditor();
+    const widget = editor.querySelector('.table-widget');
+    const id = widget.dataset.tableId;
+    const cells = () => [...widget.querySelectorAll('th, td')];
+    const dimensions = () => [widget.querySelectorAll('tbody tr').length, widget.querySelectorAll('th').length];
+    const press = (key, modifiers = {}) => document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers })
+    );
+    cells().at(-1).focus();
+    press('Tab');
+    const nextRow = [...dimensions(), document.activeElement.cellIndex];
+    press('Tab', { shiftKey: true });
+    const previousColumn = document.activeElement.cellIndex;
+    for (const direction of ['ArrowUp', 'ArrowLeft']) {
+      for (let i = 0; i < 5; i++) press(direction, { altKey: true });
+    }
+    const minimum = dimensions();
+    for (const direction of ['ArrowDown', 'ArrowRight']) press(direction, { altKey: true });
+    const added = dimensions();
+    cells()[0].textContent = 'Uno';
+    cells()[1].textContent = 'Dos';
+    cells()[2].textContent = 'Dato';
+    copyTableWidget(id);
+    const clipboard = new DataTransfer();
+    const tsv = clipboardText;
+    clipboard.setData('text/plain', tsv);
+    editor.focus();
+    editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }));
+    const tables = [...editor.querySelectorAll('.table-widget')];
+    const clones = tables.map(n => parseTableState(n));
+    const target = cells()[2];
+    target.focus();
+    getSelection().selectAllChildren(target);
+    press('Backspace');
+    const deletingCellTextPreservesTable = editor.contains(widget);
+    editor.focus();
+    const range = document.createRange();
+    const copy = tables.find(table => table !== widget);
+    range.selectNode(copy);
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    press('Delete');
+    return { nextRow, previousColumn, minimum, added, tsv, clonesMatch: clones.length === 2 && JSON.stringify(clones[0]) === JSON.stringify(clones[1]), deletingCellTextPreservesTable, wholeTableRemoved: !editor.contains(copy) && editor.contains(widget) };
+  });
+  const board = await run(() => {
+    createNewTab();
+    const realNow = Date.now;
+    let tick = realNow();
+    try {
+      Date.now = () => ++tick;
+      insertDiagramInSheet();
+    } finally { Date.now = realNow; }
+    const w = getActiveEditor().querySelector('.diagram-widget');
+    const s = parseDiagramState(w);
+    return { shapes: s.shapes.map(sh => sh.type), visibleConnectors: w.querySelectorAll('.diagram-connector-group').length };
+  });
+  assert.deepEqual(table, {
+    nextRow: [3, 3, 0], previousColumn: 2, minimum: [1, 1], added: [2, 2],
+    tsv: 'Uno\tDos\nDato\t\n\t', clonesMatch: true, deletingCellTextPreservesTable: true, wholeTableRemoved: true
+  }, 'Navegación, portapapeles y edición de una tabla');
+  assert.deepEqual(board, { shapes: ['square', 'rect', 'circle'], visibleConnectors: 1 }, 'La conexión debe conservar sus extremos aunque el reloj cambie durante la inserción');
+
+  async function counts() {
+    return run(() => {
+      const board = getActiveEditor().querySelector('.diagram-widget');
+      if (!board) return null;
+      const { shapes, connectors } = parseDiagramState(board);
+      return [shapes.length, connectors.length];
+    });
+  }
+  const labels = await run(() => {
+    const widget = getActiveEditor().querySelector('.diagram-widget');
+    const connector = widget.querySelector('.diagram-connector-group');
+    connector.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const labels = [...document.querySelectorAll('#diagramContextMenuItems button')].map(b => b.textContent.trim());
+    closeDiagramContextMenu();
+    connector.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    return labels;
+  });
+  for (const label of ['Copiar', 'Cortar', 'Pegar', 'Eliminar']) assert.ok(labels.some(text => text.includes(label)), label);
+  await key('X', ['control']);
+  assert.deepEqual(await counts(), [3, 0], 'Cortar solo la conexión');
+  await key('V', ['control']);
+  assert.deepEqual(await counts(), [3, 1], 'Pegar con los dos extremos originales');
+  await key('C', ['control']);
+  await key('V', ['control']);
+  assert.deepEqual(await counts(), [3, 2], 'Copiar una conexión');
+  await key('Delete');
+  assert.deepEqual(await counts(), [3, 1]);
+  await key('Z', ['control']);
+  assert.deepEqual(await counts(), [3, 2]);
+  await key('Y', ['control']);
+  assert.deepEqual(await counts(), [3, 1]);
+
+  await run(() => {
+    const widget = getActiveEditor().querySelector('.diagram-widget');
+    addShapeToDiagram(widget.dataset.diagramId, 'text');
+    const text = widget.querySelector('.shape-editing .diagram-shape-text');
+    text.textContent = 'Primera versión';
+    text.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    return new Promise(resolve => setTimeout(resolve, 430));
+  });
+  await run(() => {
+    const text = getActiveEditor().querySelector('.shape-editing .diagram-shape-text');
+    text.textContent = 'Segunda versión';
+    text.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  });
+  await key('Z', ['control']);
+  const shapeText = () => run(() => parseDiagramState(getActiveEditor().querySelector('.diagram-widget')).shapes.at(-1).text);
+  assert.equal(await shapeText(), 'Primera versión', 'Deshacer la escritura dentro de una figura');
+  await key('Y', ['control']);
+  assert.equal(await shapeText(), 'Segunda versión', 'Rehacer la escritura dentro de una figura');
+  await run(() => {
+    const w = getActiveEditor().querySelector('.diagram-widget');
+    enterShapeTextEditing(w.dataset.diagramId, parseDiagramState(w).shapes.at(-1).id);
+  });
+  await key('F', ['control']);
+  assert.equal(await run(() => document.getElementById('findReplaceBar').classList.contains('hidden')), false);
+  await key('Escape');
+
+  const size = await run(() => {
+    const widget = getActiveEditor().querySelector('.diagram-widget');
+    const handle = widget.querySelector('.shape-text .diagram-shape-resize-handle');
+    handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: 200, clientY: 100 }));
+    window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: 0, clientY: 0 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    const shape = parseDiagramState(widget).shapes.at(-1);
+    return [shape.w, shape.h];
+  });
+  assert.deepEqual(size, [28, 22], 'Tamaño mínimo de texto libre');
+
+  await run(() => {
+    const widget = getActiveEditor().querySelector('.diagram-widget');
+    const square = widget.querySelector('.shape-square');
+    square.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+  });
+  await key('X', ['control']);
+  assert.deepEqual(await counts(), [3, 0], 'Cortar una figura retira también sus conexiones');
+  await key('V', ['control']);
+  assert.deepEqual(await counts(), [4, 0], 'Pegar la figura recupera su contenido sin crear conexiones huérfanas');
+
+  const clone = await run(() => {
+    const editor = getActiveEditor();
+    const widget = editor.querySelector('.diagram-widget');
+    const id = widget.dataset.diagramId;
+    copyDiagramWidget(id);
+    const transfer = new DataTransfer();
+    transfer.setData('text/plain', appState.copiedWidget.plainText);
+    editor.focus();
+    getSelection().collapse(editor, editor.childNodes.length);
+    editor.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: transfer }));
+    const widgets = [...editor.querySelectorAll('.diagram-widget')];
+    return widgets.map(w => [w.dataset.diagramId, parseDiagramState(w).shapes.map(s => s.id)]);
+  });
+  assert.equal(clone.length, 2, 'Pegar una pizarra desde la hoja');
+  assert.notEqual(clone[0][0], clone[1][0]);
+  assert.equal(clone[1][1].length, 4);
+  assert.ok(clone[1][1].every(id => !clone[0][1].includes(id)), 'Las figuras clonadas deben ser independientes');
+  await run(() => {
+    const w = getActiveEditor().querySelector('.diagram-widget');
+    w.querySelector('.diagram-canvas').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+  });
+  await key('C', ['control']);
+  await key('V', ['control']);
+  assert.equal(await run(() => getActiveEditor().querySelectorAll('.diagram-widget').length), 3, 'Copiar y pegar la pizarra con el lienzo seleccionado');
+
+  const placement = await run(() => {
+    createNewTab();
+    insertDiagramInSheet();
+    const board = getActiveEditor().querySelector('.diagram-widget');
+    const square = board.querySelector('.shape-square');
+    square.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    copySelectedInDiagram(board.dataset.diagramId);
+    const results = [];
+    for (const width of [1000, 390]) {
+      board.style.width = width + 'px';
+      const canvas = board.querySelector('.diagram-canvas');
+      const rect = canvas.getBoundingClientRect();
+      const x = width - 230;
+      canvas.dispatchEvent(new MouseEvent('contextmenu', {
+        bubbles: true, cancelable: true, clientX: rect.left + x, clientY: rect.top + 50
+      }));
+      const target = appState.diagramContext.canvasX;
+      const paste = [...document.querySelectorAll('#diagramContextMenuItems button')].find(b => b.textContent.includes('Pegar'));
+      paste.click();
+      const copy = parseDiagramState(board).shapes.at(-1);
+      results.push({ x: copy.x, target, fits: copy.x + copy.w <= board.querySelector('.diagram-canvas').clientWidth });
+    }
+    return results;
+  });
+  assert.ok(placement[0].target > 660, 'El punto de pegado supera el antiguo ancho fijo');
+  for (const point of placement) {
+    assert.equal(point.x, point.target, 'Pegar en el punto del menú contextual');
+    assert.equal(point.fits, true);
+  }
+
+  const beforePaste = await run(() => {
+    const editor = getActiveEditor();
+    const board = editor.querySelector('.diagram-widget');
+    const square = board.querySelector('.shape-square');
+    square.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    window.dispatchEvent(new MouseEvent('mouseup'));
+    copySelectedInDiagram(board.dataset.diagramId);
+    insertTableInSheet();
+    const table = editor.querySelector('.table-widget');
+    table.querySelector('td').textContent = 'última copia';
+    table.querySelector('[onmousedown*="copyTableWidget"]').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    board.querySelector('.diagram-canvas').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    return parseDiagramState(board).shapes.length;
+  });
+  await key('V', ['control']);
+  const afterPaste = await run(() => {
+    const editor = getActiveEditor();
+    return [parseDiagramState(editor.querySelector('.diagram-widget')).shapes.length,
+      [...editor.querySelectorAll('.table-widget')].map(w => w.querySelector('td').textContent)];
+  });
+  assert.deepEqual(afterPaste, [beforePaste, ['última copia', 'última copia']], 'Ctrl+V en el lienzo pega la tabla copiada más recientemente');
+};
