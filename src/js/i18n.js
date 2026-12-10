@@ -3,8 +3,14 @@
     // ==========================================
     const I18N_TEXT_MAP = {
       en: {
+        'Historial de versiones': 'Version history',
+        'No se pudo guardar la sesión en este dispositivo.': 'The session could not be saved on this device.',
+        'Descargar copia de las notas': 'Download a copy of your notes',
         // Top menus (innerHTML for mnemonic underline preservation)
         'Archivo': '<u>F</u>ile',
+        'Acerca de Simple Pad': 'About Simple Pad',
+        'Versión': 'Version',
+        'Cerrar': 'Close',
         'Edición': '<u>E</u>dit',
         'Formato': 'F<u>o</u>rmat',
         'Ver': '<u>V</u>iew',
@@ -147,6 +153,10 @@
       const lang = langCode === 'en' ? 'en' : 'es';
       appState.lang = lang;
       document.documentElement.lang = lang;
+      document.querySelectorAll('.code-widget [data-json-action]').forEach(button => {
+        button.textContent = jsonActionLabel(button.dataset.jsonAction);
+      });
+      refreshSpellingPreferences();
 
       // Update checkmarks in Formato -> Idioma
       const chkEs = document.getElementById('checkLangEs');
@@ -159,7 +169,8 @@
         { sel: 'button[onclick="toggleMenu(\'menuArchivo\')"]', es: '<u>A</u>rchivo', en: '<u>F</u>ile' },
         { sel: 'button[onclick="toggleMenu(\'menuEdicion\')"]', es: '<u>E</u>dición', en: '<u>E</u>dit' },
         { sel: 'button[onclick="toggleMenu(\'menuFormato\')"]', es: '<u>F</u>ormato', en: 'F<u>o</u>rmat' },
-        { sel: 'button[onclick="toggleMenu(\'menuVer\')"]',     es: '<u>V</u>er',     en: '<u>V</u>iew' }
+        { sel: 'button[onclick="toggleMenu(\'menuVer\')"]',     es: '<u>V</u>er',     en: '<u>V</u>iew' },
+        { sel: 'button[onclick="toggleMenu(\'menuAyuda\')"]',   es: 'Ayuda',          en: 'Help' }
       ];
       topTriggers.forEach(item => {
         const el = document.querySelector(item.sel);
@@ -168,7 +179,7 @@
 
       // Translate all static labels inside menus, dropdowns, context menus & modals
       const containers = [
-        '#menuArchivo', '#menuEdicion', '#menuFormato', '#menuVer',
+        '#menuArchivo', '#menuEdicion', '#menuFormato', '#menuVer', '#menuAyuda', '#aboutDialog', '#sessionSaveWarning',
         '#menuTextFormats', '#menuListTypes', '#menuInsertWidgets',
         '#findHighlightMenu', '#tabContextMenu', '#scienceCommandsModal',
         '#tokenCalculatorPopover', '#findReplaceBar', '#trashModal', '#globalSearchModal', '#shortcutsGuideModal'

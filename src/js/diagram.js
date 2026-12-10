@@ -42,7 +42,7 @@
 
     function saveDiagramState(widget, stateObj) {
       widget.setAttribute('data-state', JSON.stringify(stateObj));
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
@@ -284,6 +284,7 @@
       if (!widget) return;
       const stateObj = parseDiagramState(widget);
       const plainText = formatDiagramPlainText(stateObj);
+      appState.copiedDiagramItem = null;
       appState.copiedWidget = {
         type: 'diagram',
         state: JSON.parse(JSON.stringify(stateObj)),
@@ -310,7 +311,7 @@
     }
 
     function insertClonedDiagramAfter(refNode, sourceState) {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return null;
       const newDiagId = 'diag-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       const clonedState = JSON.parse(JSON.stringify(sourceState));
@@ -499,12 +500,12 @@
         };
 
         textEl.onkeydown = (ev) => {
-          ev.stopPropagation();
           if (ev.key === 'Tab') {
             const s = window.getSelection();
             const aEl = s && s.anchorNode && (s.anchorNode.nodeType === 3 ? s.anchorNode.parentElement : s.anchorNode);
             if (aEl && aEl.closest('li')) {
               ev.preventDefault();
+              ev.stopPropagation();
               handleListTabIndent(ev.shiftKey, textEl);
               persistShapeTextIfActive();
               return;
@@ -512,6 +513,7 @@
           }
           if (ev.key === 'Escape') {
             ev.preventDefault();
+            ev.stopPropagation();
             rt.editingShapeId = null;
             appState.activeShapeContext = null;
             textEl.setAttribute('contenteditable', 'false');
@@ -519,6 +521,7 @@
             updateDiagramSelectionClasses(widget, diagId);
           } else if ((ev.key === 'Backspace' || ev.key === 'Delete') && (textEl.innerText || '').trim() === '') {
             ev.preventDefault();
+            ev.stopPropagation();
             deleteSpecificShapeInDiagram(diagId, sh.id);
           }
         };
@@ -531,6 +534,8 @@
             targetShape.html = textEl.innerHTML;
             targetShape.text = textEl.innerText;
             saveDiagramState(widget, currentState);
+            scheduleHistorySnapshot(getActiveTab().id, false);
+            updateCursorMetrics();
           }
         };
 
@@ -614,7 +619,7 @@
     }
 
     function mountAllDiagramsInEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.querySelectorAll('.diagram-widget').forEach(widget => {
         mountDiagramWidget(widget);
@@ -622,25 +627,25 @@
     }
 
     function getDiagramWidgetById(diagId) {
-      return document.querySelector(`.diagram-widget[data-diagram-id="${diagId}"]`);
+      return getActiveEditor().querySelector(`.diagram-widget[data-diagram-id="${diagId}"]`);
     }
 
     function insertDiagramInSheet() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.focus();
 
-      const diagId = 'diag-' + Date.now();
+      const diagId = 'diag-' + crypto.randomUUID();
       const initialDiagramState = {
         canvasW: 660,
         canvasH: 300,
         shapes: [
-          { id: 'sh-' + Date.now() + '-1', type: 'square', x: 50, y: 90, w: 112, h: 112, html: '<div>Cuadrado</div>' },
-          { id: 'sh-' + Date.now() + '-2', type: 'rect', x: 250, y: 104, w: 156, h: 84, html: '<div>Rectángulo</div>' },
-          { id: 'sh-' + Date.now() + '-3', type: 'circle', x: 480, y: 88, w: 116, h: 116, html: '<div>Círculo</div>' }
+          { id: diagId + '-1', type: 'square', x: 50, y: 90, w: 112, h: 112, html: '<div>Cuadrado</div>' },
+          { id: diagId + '-2', type: 'rect', x: 250, y: 104, w: 156, h: 84, html: '<div>Rectángulo</div>' },
+          { id: diagId + '-3', type: 'circle', x: 480, y: 88, w: 116, h: 116, html: '<div>Círculo</div>' }
         ],
         connectors: [
-          { id: 'conn-' + Date.now() + '-1', from: 'sh-' + Date.now() + '-1', to: 'sh-' + Date.now() + '-2' }
+          { id: diagId + '-link', from: diagId + '-1', to: diagId + '-2' }
         ]
       };
 
@@ -742,6 +747,7 @@
       ev.stopPropagation();
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
+      widget.focus({ preventScroll: true });
       setActiveDiagramFocus(diagId);
       const rt = getDiagramRuntime(diagId);
       rt.selectedConnectorId = connId;
@@ -757,6 +763,8 @@
       ev.stopPropagation();
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
+      ev.preventDefault();
+      widget.focus({ preventScroll: true });
       setActiveDiagramFocus(diagId);
       const rt = getDiagramRuntime(diagId);
       rt.selectedShapeId = null;
@@ -960,6 +968,7 @@
       closeAllMenus();
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
+      widget.focus({ preventScroll: true });
       setActiveDiagramFocus(diagId);
       const rt = getDiagramRuntime(diagId);
 
@@ -994,10 +1003,10 @@
       const itemsContainer = document.getElementById('diagramContextMenuItems');
       if (!menu || !itemsContainer) return;
 
-      const hasCopiedShape = Boolean(appState.copiedDiagramShape);
+      const canPasteItem = Boolean(appState.copiedDiagramItem || appState.copiedWidget);
       let itemsHtml = '';
 
-      if (targetType === 'shape') {
+      if (targetType === 'shape' || targetType === 'connector') {
         itemsHtml = `
           <button type="button" onclick="copySelectedInDiagram('${diagId}'); closeDiagramContextMenu();
       closeTokenCalculator();
@@ -1008,7 +1017,7 @@
           <button type="button" onclick="cutSelectedInDiagram('${diagId}'); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 flex items-center justify-between">
             <span>Cortar</span><span class="text-[10px] text-slate-400">Ctrl+X</span>
           </button>
-          <button type="button" ${hasCopiedShape ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${hasCopiedShape ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
+          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
             <span>Pegar</span><span class="text-[10px] text-slate-400">Ctrl+V</span>
           </button>
           <div class="my-1 border-t border-slate-200 dark:border-zinc-800"></div>
@@ -1016,15 +1025,9 @@
             <span>Eliminar</span><span class="text-[10px] opacity-70">Supr</span>
           </button>
         `;
-      } else if (targetType === 'connector') {
-        itemsHtml = `
-          <button type="button" onclick="deleteSelectedInDiagram('${diagId}'); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-between">
-            <span>Eliminar conexión</span><span class="text-[10px] opacity-70">Supr</span>
-          </button>
-        `;
       } else {
         itemsHtml = `
-          <button type="button" ${hasCopiedShape ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${hasCopiedShape ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
+          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
             <span>Pegar elemento</span><span class="text-[10px] text-slate-400">Ctrl+V</span>
           </button>
           <button type="button" onclick="addShapeToDiagramAt('${diagId}', 'text', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 flex items-center justify-between">
@@ -1081,55 +1084,78 @@
     function copySelectedInDiagram(diagId) {
       persistShapeTextIfActive();
       const widget = getDiagramWidgetById(diagId);
-      if (!widget) return;
+      if (!widget) return false;
       const rt = getDiagramRuntime(diagId);
-      const stateObj = parseDiagramState(widget);
-      if (rt.selectedShapeId) {
-        const sh = stateObj.shapes.find(s => s.id === rt.selectedShapeId);
-        if (!sh) return;
-        appState.copiedDiagramShape = JSON.parse(JSON.stringify(sh));
-        const tmp = document.createElement('div');
-        tmp.innerHTML = sh.html !== undefined ? sh.html : (sh.text || '');
-        writeTextToSystemClipboard((tmp.innerText || tmp.textContent || '').trim());
-        showToast('✓ Elemento copiado (Ctrl+V para pegar)');
-      } else {
+      const state = parseDiagramState(widget);
+      const connector = Boolean(rt.selectedConnectorId);
+      if (!connector && !rt.selectedShapeId) {
         copyDiagramWidget(diagId, widget.querySelector('.btn-copy-diagram'));
+        return true;
       }
+      const item = connector
+        ? state.connectors.find(c => c.id === rt.selectedConnectorId)
+        : state.shapes.find(s => s.id === rt.selectedShapeId);
+      if (!item) return false;
+      appState.copiedWidget = null;
+      appState.copiedDiagramItem = { type: connector ? 'connector' : 'shape', value: item, diagramId: diagId };
+      const text = document.createElement('div');
+      if (connector) {
+        const definition = CONNECTOR_TYPES.find(c => c.id === (item.type || 'arrow'));
+        text.textContent = definition?.label || 'Conexión';
+      } else {
+        text.innerHTML = item.html ?? escapeHtml(item.text || '');
+      }
+      writeTextToSystemClipboard(text.textContent.trim());
+      showToast('Elemento copiado');
+      return true;
     }
 
     function cutSelectedInDiagram(diagId) {
-      persistShapeTextIfActive();
-      const widget = getDiagramWidgetById(diagId);
-      if (!widget) return;
-      const rt = getDiagramRuntime(diagId);
-      const stateObj = parseDiagramState(widget);
-      if (rt.selectedShapeId) {
-        const sh = stateObj.shapes.find(s => s.id === rt.selectedShapeId);
-        if (!sh) return;
-        appState.copiedDiagramShape = JSON.parse(JSON.stringify(sh));
-        const tmp = document.createElement('div');
-        tmp.innerHTML = sh.html !== undefined ? sh.html : (sh.text || '');
-        writeTextToSystemClipboard((tmp.innerText || tmp.textContent || '').trim());
-        deleteSpecificShapeInDiagram(diagId, sh.id);
-        showToast('✂ Elemento cortado (Ctrl+V para pegar)');
-      } else {
-        copyDiagramWidget(diagId, null);
-        removeEntireDiagram(diagId);
-        showToast('✂ Pizarra cortada (Ctrl+V en la hoja para pegar)');
-      }
+      if (!copySelectedInDiagram(diagId)) return;
+      deleteSelectedInDiagram(diagId);
+      showToast('Elemento cortado');
     }
 
     function pasteInDiagram(diagId, targetX, targetY) {
-      if (!appState.copiedDiagramShape) return false;
+      const item = appState.copiedDiagramItem;
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return false;
+      if (!item) {
+        const copy = appState.copiedWidget;
+        if (!copy) return false;
+        if (copy.type === 'diagram') insertClonedDiagramAfter(widget, copy.state);
+        else if (copy.type === 'table') insertClonedTableAfter(widget, copy.state);
+        else return false;
+        scheduleHistorySnapshot(getActiveTab().id, true);
+        showToast(copy.type === 'table' ? 'Tabla pegada' : 'Pizarra pegada');
+        return true;
+      }
       setActiveDiagramFocus(diagId);
       const stateObj = parseDiagramState(widget);
       const rt = getDiagramRuntime(diagId);
-      const cloned = JSON.parse(JSON.stringify(appState.copiedDiagramShape));
+      if (item.type === 'connector') {
+        const { from, to, type } = item.value;
+        const hasEndpoints = item.diagramId === diagId && [from, to].every(id => stateObj.shapes.some(s => s.id === id));
+        if (!hasEndpoints) {
+          startDiagramConnectWithType(diagId, type || 'arrow');
+          return true;
+        }
+        const connector = { ...item.value, id: 'conn-' + crypto.randomUUID() };
+        stateObj.connectors.push(connector);
+        rt.selectedConnectorId = connector.id;
+        rt.selectedShapeId = null;
+        rt.editingShapeId = null;
+        saveDiagramState(widget, stateObj);
+        mountDiagramWidget(widget);
+        scheduleHistorySnapshot(getActiveTab().id, true);
+        showToast('Conexión pegada');
+        return true;
+      }
+      const cloned = { ...item.value };
       const newId = 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-      const canvasW = Number(stateObj.canvasW) || 660;
-      const canvasH = Number(stateObj.canvasH) || 300;
+      const canvas = widget.querySelector('.diagram-canvas');
+      const canvasW = canvas.clientWidth;
+      const canvasH = canvas.clientHeight;
       const dim = getShapeDimensions(cloned);
       const px = typeof targetX === 'number' ? targetX : (Number(cloned.x) || 40) + 24;
       const py = typeof targetY === 'number' ? targetY : (Number(cloned.y) || 40) + 24;
@@ -1137,8 +1163,8 @@
       cloned.x = Math.round(Math.min(Math.max(8, canvasW - dim.w - 8), Math.max(8, px)));
       cloned.y = Math.round(Math.min(Math.max(8, canvasH - dim.h - 8), Math.max(8, py)));
       // Shift source reference slightly so repeated Ctrl+V cascades neatly
-      appState.copiedDiagramShape.x = cloned.x;
-      appState.copiedDiagramShape.y = cloned.y;
+      item.value.x = cloned.x;
+      item.value.y = cloned.y;
 
       stateObj.shapes.push(cloned);
       rt.selectedShapeId = newId;

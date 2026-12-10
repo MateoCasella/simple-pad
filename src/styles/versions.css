@@ -1,0 +1,47 @@
+#noteVersionsDialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(680px, 92vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  border: 1px solid #acb2bb;
+  border-radius: 8px;
+  padding: 18px;
+  background: #f7f8fa;
+  color: #182232;
+  font: 13px/1.45 system-ui, sans-serif;
+  box-shadow: 0 12px 42px #15233838;
+}
+#noteVersionsDialog::backdrop { background: #0b11245c; }
+#noteVersionsDialog h2 { font-size: 18px; font-weight: 650; }
+#versionNoteName { margin: 2px 0 13px; overflow-wrap: anywhere; }
+.version-columns { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(0, 3fr); gap: 12px; }
+#versionChoices, #versionPreview {
+  color: inherit;
+  background: #fff;
+  width: 100%;
+  height: 184px;
+  margin: 4px 0 0;
+  padding: 6px;
+  border: 1px solid #b7bdc7;
+  border-radius: 4px;
+}
+#versionChoices option { padding: 4px 2px; }
+#versionPreview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; font: 12px/1.55 Consolas, monospace; user-select: text; }
+#versionMessage:not(:empty) { margin-top: 10px; }
+#versionPolicy { margin: 12px 0; color: #465365; font-size: 12px; }
+.version-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.version-actions button { padding: 4px 10px; border: 1px solid #acb2bb; border-radius: 4px; background: #fff; color: inherit; }
+.version-actions button:disabled { opacity: .5; }
+.version-actions button:not(:disabled):hover { background: #e3eaf4; }
+.dark #noteVersionsDialog { background: #23262c; color: #f2f4f7; }
+.dark #versionChoices, .dark #versionPreview, .dark .version-actions button { background: #191c21; border-color: #616975; }
+.dark #versionPolicy { color: #c4cbd5; }
+.dark .version-actions button:not(:disabled):hover { background: #343d4a; }
+.theme-win98 #noteVersionsDialog, .theme-win98 #versionChoices, .theme-win98 #versionPreview, .theme-win98 .version-actions button { border-radius: 0; }
+@media (max-width: 480px) {
+  .version-columns { grid-template-columns: 1fr; }
+  #versionChoices { height: 85px; }
+}
+

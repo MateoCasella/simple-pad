@@ -1,10 +1,9 @@
 // ==========================================
     // SINGLE LIVE SHEET & SHAPE FORMATTING ENGINE
     // ==========================================
-    function getPlainTextFromEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+    function getPlainTextFromEditor(editor = getActiveEditor()) {
       if (!editor) return '';
-      return editor.innerText || '';
+      return collectSearchLines(editor).map(line => line.text).join('\n');
     }
 
     function normalizeHighlightsInEditor(rootEl) {
@@ -117,11 +116,12 @@
     ];
 
     function applyLineFormatFromSlash(fmtType) {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0) return;
-      const lineBlock = getOrWrapActiveLineBlock(editor, sel.anchorNode);
+      const anchor = sel.anchorNode.nodeType === Node.TEXT_NODE ? sel.anchorNode.parentElement : sel.anchorNode;
+      const lineBlock = anchor.closest('li') || getOrWrapActiveLineBlock(editor, sel.anchorNode);
       if (!lineBlock || lineBlock === editor) {
         applyDirectFormat(fmtType);
         return;
@@ -132,6 +132,8 @@
         // Select the entire current line block, apply format, then collapse caret to end of the same line (zero line break)
         const r = document.createRange();
         r.selectNodeContents(lineBlock);
+        const children = lineBlock.querySelector(':scope > ol, :scope > ul');
+        if (children) r.setEndBefore(children);
         sel.removeAllRanges();
         sel.addRange(r);
         saveCurrentSelection();
@@ -197,7 +199,7 @@
     }
 
     function ensureSelectionInsideEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return null;
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
@@ -255,7 +257,7 @@
     }
 
     function evaluateCommandPaletteAtCaret() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const sel = window.getSelection();
       if (!editor || !sel || sel.rangeCount === 0 || !sel.isCollapsed) {
         closeCommandPalette();
@@ -274,18 +276,43 @@
         return;
       }
 
-      const textBefore = (node.nodeValue || '').slice(0, sel.anchorOffset);
-      // Anti-annoyance: only trigger / or @ at line start or after whitespace, never on // or emails (foo@bar)
+      const blocks = 'div,p,li,h1,h2,h3,h4,h5,h6,pre,blockquote';
+      const line = node.parentElement.closest(blocks) || editor;
+      const walker = document.createTreeWalker(line, NodeFilter.SHOW_ALL);
+      walker.currentNode = node;
+      const parts = [{node, length: sel.anchorOffset}];
+      let textBefore = node.data.slice(0, sel.anchorOffset);
+      // Inline formatting may split a word or command across several text nodes.
+      while (!/\s/.test(textBefore)) {
+        const prev = walker.previousNode();
+        if (!prev || prev === line || prev.nodeName === 'BR') break;
+        if (prev.nodeType !== Node.TEXT_NODE) continue;
+        if (prev.parentElement.closest(blocks) !== line) break;
+        if (prev.parentElement.closest('[contenteditable="false"]')) {
+          textBefore = 'x' + textBefore;
+          break;
+        }
+        parts.unshift({node: prev, length: prev.length});
+        textBefore = prev.data + textBefore;
+      }
       const match = textBefore.match(/(^|[\s\u00A0])([/@])([^\s/@]*)$/);
       if (!match) {
         closeCommandPalette();
-      closeWordAutocomplete();
         return;
       }
 
       const trigger = match[2];
       const query = match[3] || '';
-      const triggerOffset = sel.anchorOffset - query.length - 1;
+      let start = textBefore.length - query.length - 1;
+      const commandRange = document.createRange();
+      for (const part of parts) {
+        if (start < part.length) {
+          commandRange.setStart(part.node, start);
+          break;
+        }
+        start -= part.length;
+      }
+      commandRange.setEnd(node, sel.anchorOffset);
 
       let items = [];
       if (trigger === '/') {
@@ -315,7 +342,11 @@
         return;
       }
 
-      const nextIdx = (cmdPaletteState.open && cmdPaletteState.trigger === trigger && cmdPaletteState.selectedIdx < items.length)
+      const typed = (trigger + query).toLowerCase();
+      const rank = item => [item.hint, item.hintEs, item.hintEn].some(hint => hint?.toLowerCase() === typed) ? 0 :
+        trigger === '@' && item.id.startsWith('tab:') && item.label.toLowerCase() === query.toLowerCase() ? 1 : 2;
+      items.sort((a, b) => rank(a) - rank(b));
+      const nextIdx = (cmdPaletteState.open && cmdPaletteState.trigger === trigger && cmdPaletteState.query === query && cmdPaletteState.selectedIdx < items.length)
         ? cmdPaletteState.selectedIdx
         : 0;
 
@@ -325,9 +356,7 @@
         query,
         items,
         selectedIdx: Math.max(0, nextIdx),
-        textNode: node,
-        triggerOffset,
-        endOffset: sel.anchorOffset
+        commandRange
       };
 
       renderCommandPalettePopup(sel.getRangeAt(0));
@@ -365,7 +394,7 @@
 
       let rect = caretRange ? caretRange.getBoundingClientRect() : null;
       if (!rect || (rect.left === 0 && rect.top === 0)) {
-        const ed = document.getElementById('liveSheetEditor');
+        const ed = getActiveEditor();
         rect = ed ? ed.getBoundingClientRect() : { left: 80, bottom: 140 };
       }
       const left = Math.min(Math.max(12, rect.left), window.innerWidth - 270);
@@ -412,21 +441,13 @@
       const item = cmdPaletteState.items[idx];
       if (!item) return;
 
-      const { textNode, triggerOffset, endOffset } = cmdPaletteState;
+      const r = cmdPaletteState.commandRange;
       closeCommandPalette();
       closeWordAutocomplete();
 
-      const editor = document.getElementById('liveSheetEditor');
-      if (textNode && document.body.contains(textNode)) {
-        const lineBlock = editor ? getOrWrapActiveLineBlock(editor, textNode) : null;
-        const r = document.createRange();
-        let safeStart = Math.min(triggerOffset, textNode.nodeValue.length);
-        const safeEnd = Math.min(endOffset, textNode.nodeValue.length);
-        if (safeStart > 0 && textNode.nodeValue[safeStart - 1] === ' ' && safeEnd === textNode.nodeValue.length) {
-          safeStart -= 1;
-        }
-        r.setStart(textNode, safeStart);
-        r.setEnd(textNode, safeEnd);
+      const editor = getActiveEditor();
+      if (r && r.startContainer.isConnected) {
+        const lineBlock = r.startContainer.parentElement.closest('div, p, li, h1, h2, h3, blockquote');
         r.deleteContents();
 
         const sel = window.getSelection();
@@ -502,7 +523,7 @@
         closeWordAutocomplete();
         return;
       }
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const sel = window.getSelection();
       if (!editor || !sel || sel.rangeCount === 0 || !sel.isCollapsed) {
         closeWordAutocomplete();
@@ -595,7 +616,7 @@
 
       let rect = caretRange ? caretRange.getBoundingClientRect() : null;
       if (!rect || (rect.left === 0 && rect.top === 0)) {
-        const ed = document.getElementById('liveSheetEditor');
+        const ed = getActiveEditor();
         rect = ed ? ed.getBoundingClientRect() : { left: 80, bottom: 140 };
       }
       const left = Math.min(Math.max(12, rect.left), window.innerWidth - 240);
@@ -646,91 +667,6 @@
     }
 
     // ==========================================
-    // SIMPLE AUTOCORRECTOR & SPELLCHECK (ES)
-    // ==========================================
-    const AUTOCORRECT_DICT = {
-      'tambien': 'también', 'despues': 'después', 'ademas': 'además',
-      'codigo': 'código', 'codigos': 'códigos', 'numero': 'número', 'numeros': 'números',
-      'pagina': 'página', 'paginas': 'páginas', 'rapido': 'rápido', 'rapida': 'rápida',
-      'facil': 'fácil', 'dificil': 'difícil', 'informacion': 'información',
-      'configuracion': 'configuración', 'aplicacion': 'aplicación', 'funcion': 'función',
-      'version': 'versión', 'reunion': 'reunión',
-      'tecnico': 'técnico', 'tecnica': 'técnica', 'grafico': 'gráfico', 'logica': 'lógica',
-      'practica': 'práctica', 'analisis': 'análisis', 'sintesis': 'síntesis',
-      'proximo': 'próximo', 'proxima': 'próxima', 'ultimo': 'último', 'ultima': 'última',
-      'unico': 'único', 'unica': 'única', 'metodo': 'método', 'metodos': 'métodos',
-      'modulo': 'módulo', 'modulos': 'módulos', 'titulo': 'título', 'titulos': 'títulos',
-      'linea': 'línea', 'lineas': 'líneas', 'area': 'área', 'areas': 'áreas',
-      'dia': 'día', 'dias': 'días', 'aqui': 'aquí', 'asi': 'así',
-      'todavia': 'todavía', 'podria': 'podría', 'deberia': 'debería',
-      'habia': 'había', 'tenia': 'tenía', 'seria': 'sería', 'estaria': 'estaría',
-      'pestanias': 'pestañas', 'pestana': 'pestaña', 'compania': 'compañía',
-      'boton': 'botón', 'opcion': 'opción', 'edicion': 'edición', 'busqueda': 'búsqueda',
-      'estadistica': 'estadística', 'automatico': 'automático', 'automatica': 'automática',
-      'basico': 'básico', 'basica': 'básica', 'publico': 'público', 'publica': 'pública',
-      'valido': 'válido', 'invalido': 'inválido', 'estandar': 'estándar',
-      'simbolo': 'símbolo', 'indice': 'índice',
-      'minimo': 'mínimo', 'maximo': 'máximo', 'multiple': 'múltiple', 'multiples': 'múltiples',
-      'qeu': 'que', 'porq': 'porque', 'exaustivo': 'exhaustivo', 'pizzara': 'pizarra',
-      'remplazo': 'reemplazo', 'componete': 'componente', 'elminar': 'eliminar',
-      'teh': 'the', 'recieve': 'receive', 'seperate': 'separate'
-    };
-
-    function preserveWordCase(original, replacement) {
-      if (original === original.toUpperCase() && original !== original.toLowerCase()) {
-        return replacement.toUpperCase();
-      }
-      if (original[0] === original[0].toUpperCase() && original[0] !== original[0].toLowerCase()) {
-        return replacement[0].toUpperCase() + replacement.slice(1);
-      }
-      return replacement;
-    }
-
-    function toggleAutocorrect() {
-      appState.autocorrect = !appState.autocorrect;
-      applyVisualPreferences();
-      saveTabsToStorage();
-      showToast(appState.autocorrect ? 'Autocorrector activado' : 'Autocorrector desactivado');
-    }
-
-    function runAutocorrectOnWordBoundary() {
-      if (!appState.autocorrect || cmdPaletteState.open) return;
-      const editor = document.getElementById('liveSheetEditor');
-      const sel = window.getSelection();
-      if (!editor || !sel || sel.rangeCount === 0 || !sel.isCollapsed) return;
-      const node = sel.anchorNode;
-      if (!node || node.nodeType !== 3 || !editor.contains(node)) return;
-      if (node.parentElement && node.parentElement.closest('.code-widget')) return;
-
-      const val = node.nodeValue || '';
-      const pos = sel.anchorOffset;
-      if (pos < 2) return;
-
-      const prevChar = val[pos - 1];
-      if (!/[\s\u00A0.,;:!?)]/.test(prevChar)) return;
-
-      const beforeDelim = val.slice(0, pos - 1);
-      const m = beforeDelim.match(/([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)$/);
-      if (!m) return;
-
-      const rawWord = m[1];
-      const low = rawWord.toLowerCase();
-      const fixedBase = AUTOCORRECT_DICT[low];
-      if (!fixedBase || fixedBase === low) return;
-
-      const fixed = preserveWordCase(rawWord, fixedBase);
-      const wordStart = (pos - 1) - rawWord.length;
-      const wordEnd = pos - 1;
-
-      node.nodeValue = val.slice(0, wordStart) + fixed + val.slice(wordEnd);
-      const newPos = wordStart + fixed.length + 1;
-      const r = document.createRange();
-      r.setStart(node, Math.min(newPos, node.nodeValue.length));
-      r.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(r);
-    }
-
     let cursorMetricsTimer = null;
     function scheduleCursorMetricsUpdate(delayMs = 120) {
       if (cursorMetricsTimer) clearTimeout(cursorMetricsTimer);
@@ -740,20 +676,20 @@
       }, delayMs);
     }
 
-    function handleLiveSheetInput() {
-      const editor = document.getElementById('liveSheetEditor');
+    function handleLiveSheetInput(immediate = false) {
+      const editor = getActiveEditor();
       const tab = getActiveTab();
       if (!editor || !tab) return;
-      runAutocorrectOnWordBoundary();
       tab.html = editor.innerHTML;
       if (typeof scheduleSaveTabsToStorage === 'function') {
         scheduleSaveTabsToStorage(350);
       } else {
         saveTabsToStorage();
       }
-      scheduleHistorySnapshot(tab.id, false);
+      scheduleHistorySnapshot(tab.id, immediate === true);
       scheduleLineNumbersUpdate();
       scheduleCursorMetricsUpdate(120);
+      scheduleSpellingHighlights();
       if (!document.getElementById('findReplaceBar').classList.contains('hidden')) {
         runFindPreview();
       }
@@ -762,6 +698,7 @@
     }
 
     function handleEditorPaste(e) {
+      if (jsonPasteOnSheet(e)) return;
       if (!appState.copiedWidget) return;
       const t = e.target;
       if (t && t.closest && (t.closest('.table-widget') || t.closest('.diagram-widget') || t.closest('.code-widget'))) {
@@ -772,7 +709,7 @@
         return; // user copied something else externally since clicking Copiar
       }
       e.preventDefault();
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       let refNode = null;
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
@@ -791,6 +728,7 @@
     }
 
     function handleEditorKeyDown(e) {
+      if (e.target.closest('.code-input-layer, .math-input-layer')) return;
       if (cmdPaletteState.open) {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
@@ -844,7 +782,7 @@
           return;
         }
       }
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const sel = window.getSelection();
 
       // Reset txt-grande / txt-chico heading line back to normal txt-mediano on Enter
@@ -903,6 +841,9 @@
 
       if ((e.key === 'Backspace' || e.key === 'Delete') && editor && sel && sel.rangeCount > 0) {
         const range = sel.getRangeAt(0);
+        const ancestor = range.commonAncestorContainer;
+        const element = ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement;
+        if (element?.closest('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget')) return;
         if (!sel.isCollapsed) {
           const widgets = Array.from(editor.querySelectorAll('.diagram-widget, .table-widget, .code-widget'));
           let removedAny = false;
@@ -1100,7 +1041,7 @@
     }
 
     function updateCursorMetrics() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
 
       const plain = getPlainTextFromEditor();
@@ -1126,11 +1067,12 @@
 
         const preRange = range.cloneRange();
         preRange.selectNodeContents(editor);
-        preRange.setEnd(range.endContainer, range.endOffset);
-        const preText = preRange.toString();
-        const preLines = preText.split('\n');
-        curLine = Math.min(totalLines, Math.max(1, preLines.length));
-        curCol = preLines[preLines.length - 1].length + 1;
+        if (editor.contains(sel.focusNode)) {
+          preRange.setEnd(sel.focusNode, sel.focusOffset);
+          const linesToCaret = collectSearchLines(preRange.cloneContents());
+          curLine = Math.max(1, linesToCaret.length);
+          curCol = (linesToCaret.at(-1)?.text.length || 0) + 1;
+        }
 
         let node = sel.anchorNode;
         let detectedSize = 'mediano';
@@ -1163,6 +1105,11 @@
       let selectedText = '';
       if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
         selectedText = sel.getRangeAt(0).toString();
+      }
+      const input = document.activeElement;
+      if (input?.matches('.code-input-layer, .math-input-layer') && editor.contains(input)) {
+        selectedText = input.value.slice(input.selectionStart, input.selectionEnd);
+        selectedLen = selectedText.length;
       }
       if (selEl) {
         if (selectedLen > 0) {
@@ -1311,6 +1258,7 @@
     }
 
     function applyDirectSizeFormat(size) {
+      flushPendingHistory();
       const shapeTextEl = ensureShapeTextReadyForFormatting();
       const rootEl = shapeTextEl || getActiveEditableRoot();
       if (!rootEl) return;
@@ -1335,7 +1283,7 @@
         sel.addRange(range);
         setSizeCheckmarks(size);
         persistShapeTextIfActive();
-        handleLiveSheetInput();
+        handleLiveSheetInput(true);
         return;
       }
 
@@ -1364,11 +1312,12 @@
 
       setSizeCheckmarks(size);
       persistShapeTextIfActive();
-      handleLiveSheetInput();
+      handleLiveSheetInput(true);
       showToast(`Tamaño: ${size.charAt(0).toUpperCase() + size.slice(1)}`);
     }
 
     function applyDirectFormat(type) {
+      flushPendingHistory();
       const shapeTextEl = ensureShapeTextReadyForFormatting();
       const rootEl = shapeTextEl || getActiveEditableRoot();
       if (!rootEl) return;
@@ -1430,20 +1379,32 @@
       }
 
       persistShapeTextIfActive();
-      handleLiveSheetInput();
+      handleLiveSheetInput(true);
     }
 
     function handleListTabIndent(isOutdent, rootEl) {
+      flushPendingHistory();
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0) return;
       const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
       const li = anchorEl ? anchorEl.closest('li') : null;
       if (!li || !rootEl.contains(li)) return;
 
+      const parentList = li.parentElement;
       if (isOutdent) {
-        document.execCommand('outdent', false, null);
+        const parentLi = parentList.parentElement.closest('li');
+        if (parentLi && rootEl.contains(parentLi)) {
+          const nextItems = parentList.cloneNode(false);
+          while (li.nextElementSibling) nextItems.appendChild(li.nextElementSibling);
+          const anchor = sel.anchorNode, offset = sel.anchorOffset;
+          parentLi.after(li);
+          if (nextItems.children.length) li.appendChild(nextItems);
+          if (!parentList.children.length) parentList.remove();
+          sel.collapse(anchor, Math.min(offset, anchor.length ?? anchor.childNodes.length));
+        } else {
+          document.execCommand('outdent', false, null);
+        }
       } else {
-        const parentList = li.parentElement;
         const prevLi = li.previousElementSibling;
         if (parentList && (parentList.tagName === 'OL' || parentList.tagName === 'UL') && prevLi && prevLi.tagName === 'LI') {
           let subList = prevLi.querySelector(':scope > ' + parentList.tagName.toLowerCase());
@@ -1467,12 +1428,12 @@
         sub.classList.remove('list-decimal-style', 'list-disc-style', 'list-circle-style', 'list-square-style', 'list-dash-style', 'list-alpha-style', 'list-roman-style');
       });
 
-      handleLiveSheetInput();
-      const t = getActiveTab();
-      if (t) scheduleHistorySnapshot(t.id, true);
+      persistShapeTextIfActive();
+      handleLiveSheetInput(true);
     }
 
     function applyListType(styleType) {
+      flushPendingHistory();
       const shapeTextEl = ensureShapeTextReadyForFormatting();
       const rootEl = shapeTextEl || getActiveEditableRoot();
       if (!rootEl) return;
@@ -1508,9 +1469,12 @@
         const desiredTag = isOrdered ? 'OL' : 'UL';
         if (existingList.tagName !== desiredTag) {
           const replacementList = document.createElement(desiredTag);
-          replacementList.innerHTML = existingList.innerHTML;
+          const {anchorNode, anchorOffset, focusNode, focusOffset} = sel;
+          while (existingList.firstChild) replacementList.appendChild(existingList.firstChild);
           replacementList.className = targetClass;
           existingList.replaceWith(replacementList);
+          sel.setBaseAndExtent(anchorNode === existingList ? replacementList : anchorNode, anchorOffset,
+            focusNode === existingList ? replacementList : focusNode, focusOffset);
         } else if (!existingList.classList.contains(targetClass)) {
           // Switching to a different style of the same list kind (e.g. disc -> square or 1. -> a.)
           existingList.className = targetClass;
@@ -1534,45 +1498,44 @@
       }
 
       persistShapeTextIfActive();
-      handleLiveSheetInput();
+      handleLiveSheetInput(true);
+    }
+
+    function renderSheetContent(editor, tab) {
+      editor.innerHTML = tab.html || '<div><br></div>';
+      normalizeHighlightsInEditor(editor);
+      editor.querySelectorAll('.diagram-widget').forEach(mountDiagramWidget);
+      editor.querySelectorAll('.table-widget').forEach(mountTableWidget);
+      editor.querySelectorAll('.code-widget').forEach(mountCodeWidget);
+      editor.querySelectorAll('.math-widget').forEach(mountMathWidget);
+      editor.dataset.tabId = tab.id;
+      scheduleSpellingHighlights();
+      if (!tabHistory[tab.id]) tabHistory[tab.id] = { undo: [editor.innerHTML], redo: [] };
     }
 
     function renderActiveSheet() {
       const tab = getActiveTab();
-      const editor = document.getElementById('liveSheetEditor');
-      if (editor && tab) {
-        editor.innerHTML = tab.html || '<div><br></div>';
-        normalizeHighlightsInEditor(editor);
-        mountAllDiagramsInEditor();
-        mountAllTablesInEditor();
-        mountAllCodeWidgetsInEditor();
-        mountAllMathWidgetsInEditor();
-        if (!tabHistory[tab.id]) {
-          tabHistory[tab.id] = { undo: [editor.innerHTML], redo: [] };
-        }
-      }
+      const editor = getActiveEditor();
+      if (editor && tab) renderSheetContent(editor, tab);
       updateLineNumbersGutter();
       updateCursorMetrics();
       applyVisualPreferences();
+      if (!document.getElementById('findReplaceBar').classList.contains('hidden')) runFindPreview();
     }
 
     function applyVisualPreferences() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editors = document.querySelectorAll('#liveSheetEditor, #splitSheetEditor');
       const gutter = document.getElementById('lineNumbersGutter');
       const statusBar = document.getElementById('classicStatusBar');
 
       const computedPx = Math.round(17 * (appState.zoomPercent / 100));
-      if (editor) {
+      editors.forEach(editor => {
         editor.style.fontSize = `${computedPx}px`;
         editor.style.whiteSpace = appState.wordWrap ? 'pre-wrap' : 'pre';
-        editor.setAttribute('spellcheck', appState.autocorrect ? 'true' : 'false');
-      }
-      const splitEd = document.getElementById('splitSheetEditor');
-      if (splitEd) { splitEd.style.fontSize = `${computedPx}px`; splitEd.setAttribute('spellcheck', appState.autocorrect ? 'true' : 'false'); }
+      });
       const checkAc = document.getElementById('menuCheckAutocomplete');
       if (checkAc) checkAc.textContent = appState.wordAutocomplete ? '✓' : '';
-      const checkAuto = document.getElementById('menuCheckAutocorrect');
-      if (checkAuto) checkAuto.textContent = appState.autocorrect ? '✓' : '';
+      refreshSpellingPreferences();
       if (gutter) {
         gutter.style.fontSize = `${computedPx}px`;
         gutter.classList.toggle('hidden', !appState.showLineNumbers);
@@ -1594,11 +1557,8 @@
     // MENU BAR OPERATIONS
     // ==========================================
     function toggleMenu(menuId) {
-      const menus = ['menuArchivo', 'menuEdicion', 'menuFormato', 'menuVer', 'menuTextFormats', 'menuListTypes', 'menuInsertWidgets', 'menuFindHighlight'];
-      menus.forEach(id => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (id === menuId) {
+      document.querySelectorAll('nav .dropdown-panel[id]').forEach(el => {
+        if (el.id === menuId) {
           el.classList.toggle('hidden');
         } else {
           el.classList.add('hidden');
@@ -1609,10 +1569,7 @@
     function closeAllMenus() {
       closeAllWidgetDropdowns();
       closeScienceAutocomplete();
-      ['menuArchivo', 'menuEdicion', 'menuFormato', 'menuVer', 'menuTextFormats', 'menuListTypes', 'menuInsertWidgets', 'menuFindHighlight'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.classList.add('hidden');
-      });
+      document.querySelectorAll('nav .dropdown-panel[id]').forEach(el => el.classList.add('hidden'));
       closeTabContextMenu();
     }
 

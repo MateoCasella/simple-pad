@@ -23,10 +23,16 @@ jobs:
           node-version: '22'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Build Windows executables (.exe)
-        run: npm run dist -- --publish never
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build portable Windows executable (.exe)
+        run: npm run build:portable -- --publish never
+
+      - name: Build Windows x64 installer (.exe)
+        run: npm run build
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

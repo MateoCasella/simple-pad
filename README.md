@@ -1,42 +1,117 @@
 # Simple Pad
 
-A lightweight, 100% offline technical notepad. It combines the speed of classic Notepad with interactive blocks for diagrams, tables, code, and scientific notation (Math, Physics, and Chemistry).
+A lightweight, 100% offline technical notepad (`v1.3.0`). It combines the speed of classic Notepad with interactive blocks for diagrams, tables, syntax-highlighted code, JSON inspection, and scientific notation (Math, Physics, and Chemistry).
 
 - **Try online (no installation required):** https://mateocasella.github.io/simple-pad/
-- **Download for Windows (`.exe` / Portable):** https://github.com/MateoCasella/simple-pad/releases/latest
+- **Download for Windows (`.exe` Installer / Portable):** https://github.com/MateoCasella/simple-pad/releases/latest
 
 ## Key Features
 
-- **Two switchable visual themes** (`Format → Visual Style`):
+- **Two switchable visual themes** (`Format → Visual style`):
+  - **Modern**: sharp, productivity-focused design using **Saira** and **Share Tech Mono** fonts, with frameless desktop window controls and draggable header.
   - **Classic (Windows 98)**: retro interface with 3D bevels, classic blue title bar, and traditional monospace typography.
-  - **Modern**: sharp, productivity-focused design using **Saira** and **Share Tech Mono** fonts.
   - Both themes include **Dark Mode** (`Alt+T`).
 - **Quick inline commands (`/`) and mentions (`@`)**:
-  - Full-line formatting (`/grande`, `/mediano`, `/chico`, `/negrita`, `/cursiva`, `/subrayado`, `/tachado`, `/resaltado`).
-  - Interactive components (`/tabla`, `/diagrama`, `/matematica`, `/fisica`, `/quimica`, `/js`, `/py`, `/c`, `/sql`, `/html`, `/json`).
-  - Mentions to other tabs and date/time (`@hoy`, `@hora`, `@fecha`).
+  - Full-line formatting (`/grande`, `/mediano`, `/chico`, `/titulo`, `/subtitulo`, `/texto`, `/negrita`, `/cursiva`, `/subrayado`, `/tachado`, `/resaltado`, plus English aliases `/large`, `/medium`, `/small`, `/title`, `/subtitle`, `/text`, `/bold`, `/italic`, `/underline`, `/strike`, `/highlight`).
+  - Interactive components (`/tabla` / `/table`, `/diagrama` / `/diagram`, `/matematica` / `/math`, `/fisica` / `/physics`, `/quimica` / `/chemistry`, `/js`, `/py`, `/c`, `/sql`, `/html`, `/json`) and date/time (`/hoy` / `/today`, `/hora` / `/time`, `/fecha` / `/date`).
+  - Clickable mentions to other open tabs via `@tab_name`.
+- **JSON Formatting, Nested JSON Explorer & Error Locator**:
+  - Pasting valid JSON onto an empty line automatically detects and formats it with 2-space indentation while preserving arbitrary-precision numbers, key order, and whitespace inside string values.
+  - **Explore JSON** (`Explorar JSON`) renders a collapsible tree that parses **JSON-inside-JSON strings** (e.g., serialized payloads inside log fields), lets you search fields/values, copy exact `$.path` expressions or raw JSON values, and open an indented **Expanded Text** view without altering the underlying string on disk.
+  - Syntax errors report exact **line and column** and jump the cursor directly to the offending token; invalid drafts do not overwrite the last valid file on disk.
 - **Science Blocks (Math, Physics, and Chemistry)**:
-  - Shared engine supporting nested fractions, limits, integrals, summations, matrices, vectors (`\vec{F}`), formulas and ions (`\ce{H2SO4}`, `\ce{SO4^2-}`), chemical equilibrium (`\rightleftharpoons`), isotopes (`\iso{14}{6}{C}`), autocomplete with `\`, and a copyable reference guide via `?`.
-- **Built-in diagram canvas**: resizable shapes, free text, connectors with or without arrows, and internal formatting.
-- **Clean export and import**:
-  - 100% clean plain text `.txt`.
-  - Bidirectional `.md` that reconstructs headings, formatting, tables, code, science blocks, and **exact canvas coordinates** using native Mermaid `%%` comments.
-  - Clean PDF (`@media print`), `.html`, full `.json` backup, and a **Copy for AI (Markdown)** button with a token estimator.
-- **Productivity**: tabs with a 15-day Trash bin, split view (`Alt+D`), local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search, note-based word autocomplete, and spellcheck.
+  - Shared engine supporting nested fractions, roots, limits, integrals, summations, matrices, vectors (`\vec{F}`), formulas and ions (`\ce{H2SO4}`, `\ce{SO4^2-}`), chemical equilibrium (`\rightleftharpoons`), isotopes (`\iso{14}{6}{C}`), autocomplete with `\`, preview-only toggle, and a copyable reference guide via `?`.
+- **Built-in Diagram Canvas & Interactive Tables**:
+  - Resizable shapes with internal rich-text formatting, free text, directional/cardinal connectors (`→`, `↔`, `—`), and editable tables with keyboard navigation (`Tab` / `Alt+Arrows`).
+- **File Sync Status, Version History & Multi-Window Persistence**:
+  - File-linked tabs display a pending-changes indicator dot and show the last saved timestamp (or unverified disk state for restored sessions) in the status bar, backed by atomic disk writes in Electron.
+  - **Local Version History** (`File → Version History`, powered by `IndexedDB`): keeps up to 20 snapshots per note for 30 days (16 MiB shared limit) with manual snapshots and non-destructive **Restore as copy** into a new unlinked tab.
+  - Concurrent multi-window session merging and persistent 15-day Recycle Bin.
+- **3-Mode Spellcheck & Custom Dictionary**:
+  - Switch between **Disabled**, **Suggest only** (underlined hints), and **Correct while typing** (`Format → Spellcheck & autocorrect`, undoable with `Ctrl+Z`), and manage a personal dictionary via right-click (`Add to my dictionary`) or the settings dialog.
+- **Clean Export & Import**:
+  - Plain text `.txt`, `.html`, full `.json` session backup, clean PDF (`@media print`), **Copy for AI (Markdown)** with provider-aware token estimator, and bidirectional `.md` that reconstructs headings, formatting, tables, code, science blocks, and **exact canvas coordinates** via native Mermaid `%%` comments.
+- **Productivity**: bilingual UI (Spanish / English), split view (`Alt+D`) with active-pane widget editing, local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search with regex support, and note-based word autocomplete.
 
 ## Installation and Usage
 
 ### 1. Web Version (No Installation)
 Open https://mateocasella.github.io/simple-pad/ directly in your browser (you can install it as a desktop app from your browser's menu: *Install page as app*).
 
-### 2. Windows Installer (`.exe`)
-Download the installer or portable version from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically built with GitHub Actions).
+### 2. Windows Installer & Portable (`.exe`)
+Download `Simple-Pad-1.3.0-Setup-x64.exe` or the portable `.exe` from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically tested and built with GitHub Actions).
 
-### 3. Run or Build from Source (`npm`)
+### 3. Run, Test, or Build from Source (`npm`)
 Requires [Node.js](https://nodejs.org/) installed:
 
 ```bash
-git clone [https://github.com/MateoCasella/simple-pad.git](https://github.com/MateoCasella/simple-pad.git)
+git clone https://github.com/MateoCasella/simple-pad.git
 cd simple-pad
-npm install
-npm start          # Open Simple Pad in
+npm ci
+npm start          # Open Simple Pad in Electron
+npm test           # Run the 13 automated Electron test suites
+```
+
+To build the Windows installer or portable `.exe` locally on Windows x64 (requires .NET Framework 4.5+ compiler for `npm run build`):
+
+```bash
+npm run build           # Outputs dist/Simple-Pad-1.3.0-Setup-x64.exe
+npm run build:portable  # Outputs portable .exe via electron-builder
+```
+
+## Project Structure
+
+```text
+simple-pad/
+├── .github/
+│   └── workflows/
+│       └── release.yml
+├── assets/
+│   ├── icon.ico
+│   ├── icon.png
+│   └── icon.svg
+├── electron/
+│   ├── main.js
+│   ├── preload.js
+│   └── spelling.js
+├── scripts/
+│   ├── build-windows.cjs
+│   └── windows-installer/
+├── src/
+│   ├── styles/
+│   │   ├── base.css
+│   │   ├── tailwind.css
+│   │   ├── theme-modern.css
+│   │   ├── theme-win98.css
+│   │   └── versions.css
+│   └── js/
+│       ├── state.js
+│       ├── i18n.js
+│       ├── file-status.js
+│       ├── versions.js
+│       ├── json.js
+│       ├── json-errors.js
+│       ├── json-explorer.js
+│       ├── diagram.js
+│       ├── table-code.js
+│       ├── science.js
+│       ├── spelling.js
+│       ├── tabs-trash.js
+│       ├── editor.js
+│       ├── io-markdown.js
+│       └── ui-search.js
+├── tests/
+│   ├── run.cjs
+│   ├── electron.cjs
+│   └── ...
+├── index.html
+├── package.json
+├── package-lock.json
+├── .gitignore
+├── LICENSE
+└── README.md
+```
+
+## License
+
+Distributed under the **MIT** License. See [LICENSE](LICENSE) for more information.

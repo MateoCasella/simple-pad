@@ -26,7 +26,7 @@
         Array.from(tr.querySelectorAll('td')).map(td => td.innerHTML)
       );
       widget.setAttribute('data-state', JSON.stringify({ headers, rows }));
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
@@ -60,7 +60,7 @@
           const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(range);
-          document.getElementById('liveSheetEditor').focus();
+          getActiveEditor().focus();
         }
       };
       const st = parseTableState(widget);
@@ -117,12 +117,12 @@
     }
 
     function handleTableCellInput(tblId) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (widget) saveTableStateFromDOM(widget);
     }
 
     function focusTableCell(tblId, rowIdx, colIdx) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       let targetCell = null;
       if (rowIdx < 0) {
@@ -148,7 +148,7 @@
     }
 
     function handleTableCellKeyDown(e, tblId, rowIdx, colIdx) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       const st = parseTableState(widget);
       const totalCols = Math.max(1, st.headers.length);
@@ -207,7 +207,7 @@
     }
 
     function addRowToTableWidget(tblId) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
@@ -221,7 +221,7 @@
     }
 
     function removeRowFromTableWidget(tblId, explicitRowIdx) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
@@ -245,7 +245,7 @@
     }
 
     function addColumnToTableWidget(tblId) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
@@ -259,7 +259,7 @@
     }
 
     function removeColumnFromTableWidget(tblId, explicitColIdx) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
@@ -299,11 +299,12 @@
     }
 
     function copyTableWidget(tblId, btnEl) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
       const plainText = formatTablePlainText(st);
+      appState.copiedDiagramItem = null;
       appState.copiedWidget = {
         type: 'table',
         state: JSON.parse(JSON.stringify(st)),
@@ -321,7 +322,7 @@
     }
 
     function insertClonedTableAfter(refNode, sourceState) {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return null;
       const newTblId = 'tbl-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       const clonedState = JSON.parse(JSON.stringify(sourceState));
@@ -346,7 +347,7 @@
     }
 
     function removeTableWidget(tblId) {
-      const widget = document.querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       widget.remove();
       handleLiveSheetInput();
@@ -355,13 +356,13 @@
     }
 
     function mountAllTablesInEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.querySelectorAll('.table-widget').forEach(w => mountTableWidget(w));
     }
 
     function insertTableInSheet() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.focus();
 
@@ -417,62 +418,51 @@
       json: 'JSON'
     };
 
+    const codeKeywords = {
+      javascript: 'function const let var return if else for while async await class new import export from try catch true false null undefined',
+      python: 'def class return if elif else for while in import from as try except True False None and or not with yield lambda',
+      c: 'int char float double void long short unsigned signed struct typedef return if else for while do switch case break continue sizeof NULL malloc realloc free printf scanf',
+      sql: 'SELECT FROM WHERE INSERT INTO VALUES UPDATE SET DELETE CREATE TABLE ALTER DROP JOIN INNER LEFT RIGHT ON GROUP BY ORDER HAVING AS DISTINCT AND OR NOT NULL PRIMARY KEY FOREIGN REFERENCES COUNT SUM AVG MIN MAX PROCEDURE BEGIN END DECLARE',
+      json: 'true false null',
+      html: ''
+    };
+    const keywordSets = Object.fromEntries(Object.entries(codeKeywords).map(([lang, words]) => [lang, new Set(words.split(' '))]));
+
     function highlightCodeByLanguage(code, lang) {
-      let text = escapeHtml(code || '');
-      if (!text) return '';
-
-      const placeholders = [];
-      function stash(htmlSpan) {
-        const token = `___TOK${placeholders.length}___`;
-        placeholders.push(htmlSpan);
-        return token;
+      if (!code) return '';
+      // Match original text once. Formatting markup is never fed back into the lexer.
+      const patterns = [];
+      const add = (name, pattern) => patterns.push('(?<' + name + '>' + pattern.source + ')');
+      if (lang === 'python') add('comment', /#[^\n]*/);
+      else if (lang === 'sql') add('comment', /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
+      else if (lang === 'html') add('comment', /<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)/);
+      else if (lang !== 'json') add('comment', /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
+      add('string', /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?/);
+      if (lang === 'html') {
+        add('tag', /<\/?[\w-]+/);
+        add('attribute', /[\w-]+(?=\s*[=:])/);
       }
+      if (lang === 'c') add('directive', /#\s*\w+/);
+      add('number', /\b\d+(?:\.\d+)?\b/);
+      add('word', /[a-zA-Z_$][\w$]*/);
 
-      // 1. Comments & Strings first so keywords inside strings/comments are not highlighted
-      if (lang === 'python') {
-        text = text.replace(/(#[^\n]*)/g, m => stash(`<span class="tok-com">${m}</span>`));
-      } else if (lang === 'sql') {
-        text = text.replace(/(--[^\n]*)/g, m => stash(`<span class="tok-com">${m}</span>`));
-      } else if (lang === 'html') {
-        text = text.replace(/(&lt;!--[\s\S]*?--&gt;)/g, m => stash(`<span class="tok-com">${m}</span>`));
-      } else if (lang !== 'json') {
-        text = text.replace(/(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/g, m => stash(`<span class="tok-com">${m}</span>`));
+      const lexer = new RegExp(patterns.join('|'), 'g');
+      const classes = { comment: 'com', string: 'str', tag: 'kw', attribute: 'type', directive: 'type', number: 'num' };
+      let html = '', end = 0;
+      for (const match of code.matchAll(lexer)) {
+        const token = match[0];
+        html += escapeHtml(code.slice(end, match.index));
+        end = match.index + token.length;
+        const kind = Object.keys(match.groups).find(key => match.groups[key] !== undefined);
+        let style = classes[kind];
+        if (kind === 'word') {
+          if (keywordSets[lang]?.has(lang === 'sql' ? token.toUpperCase() : token)) style = 'kw';
+          else if (['javascript', 'python', 'c'].includes(lang) && /^\s*\(/.test(code.slice(end))) style = 'fn';
+        }
+        const escaped = escapeHtml(token);
+        html += style ? '<span class="tok-' + style + '">' + escaped + '</span>' : escaped;
       }
-
-      // Strings
-      text = text.replace(/("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)/g, m =>
-        stash(`<span class="tok-str">${m}</span>`)
-      );
-
-      // Language-specific keywords & constructs
-      if (lang === 'javascript') {
-        text = text.replace(/\b(function|const|let|var|return|if|else|for|while|async|await|class|new|import|export|from|try|catch|true|false|null|undefined)\b/g, '<span class="tok-kw">$1</span>');
-        text = text.replace(/\b([a-zA-Z_$][a-zA-Z0-9_$]*)(?=\s*\()/g, '<span class="tok-fn">$1</span>');
-      } else if (lang === 'python') {
-        text = text.replace(/\b(def|class|return|if|elif|else|for|while|in|import|from|as|try|except|True|False|None|and|or|not|with|yield|lambda)\b/g, '<span class="tok-kw">$1</span>');
-        text = text.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\s*\()/g, '<span class="tok-fn">$1</span>');
-      } else if (lang === 'c') {
-        text = text.replace(/(#[a-zA-Z_]+)\b/g, '<span class="tok-type">$1</span>');
-        text = text.replace(/\b(int|char|float|double|void|long|short|unsigned|signed|struct|typedef|return|if|else|for|while|do|switch|case|break|continue|sizeof|NULL|malloc| realloc|free|printf|scanf)\b/g, '<span class="tok-kw">$1</span>');
-        text = text.replace(/\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\s*\()/g, '<span class="tok-fn">$1</span>');
-      } else if (lang === 'sql') {
-        text = text.replace(/\b(SELECT|FROM|WHERE|INSERT|INTO|VALUES|UPDATE|SET|DELETE|CREATE|TABLE|ALTER|DROP|JOIN|INNER|LEFT|RIGHT|ON|GROUP|BY|ORDER|HAVING|AS|DISTINCT|AND|OR|NOT|NULL|PRIMARY|KEY|FOREIGN|REFERENCES|COUNT|SUM|AVG|MIN|MAX|PROCEDURE|BEGIN|END|DECLARE)\b/gi, '<span class="tok-kw">$1</span>');
-      } else if (lang === 'html') {
-        text = text.replace(/(&lt;\/?[a-zA-Z0-9_-]+)/g, '<span class="tok-kw">$1</span>');
-        text = text.replace(/\b([a-zA-Z-]+)(?==)/g, '<span class="tok-type">$1</span>');
-      } else if (lang === 'json') {
-        text = text.replace(/\b(true|false|null)\b/g, '<span class="tok-kw">$1</span>');
-      }
-
-      // Numbers
-      text = text.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
-
-      // Restore stashed strings & comments
-      placeholders.forEach((htmlSpan, idx) => {
-        text = text.replace(`___TOK${idx}___`, htmlSpan);
-      });
-
-      return text + '\n';
+      return html + escapeHtml(code.slice(end)) + '\n';
     }
 
     function parseCodeWidgetState(widget) {
@@ -493,7 +483,7 @@
 
     function saveCodeWidgetState(widget, stateObj) {
       widget.setAttribute('data-state', JSON.stringify(stateObj));
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
@@ -534,6 +524,8 @@
             </div>
           </div>
           <div class="flex items-center gap-0.5">
+            ${st.lang === 'json' ? `<button type="button" class="json-block-action" data-json-action="format" onmousedown="event.preventDefault()" onclick="formatJsonWidget(this.closest(\'.code-widget\'))">${jsonActionLabel('format')}</button>
+              <button type="button" class="json-block-action" data-json-action="explore" onmousedown="event.preventDefault()" onclick="showInnerJson(this.closest(\'.code-widget\'))">${jsonActionLabel('explore')}</button>` : ''}
             <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); copyCodeWidgetContent('${codeId}')" title="Copiar código" aria-label="Copiar código" class="w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </button>
@@ -548,16 +540,18 @@
             class="code-input-layer"
             spellcheck="false"
             placeholder="Escribí tu código acá..."
+            onpaste="handleJsonCodePaste(event, this)"
             oninput="handleCodeWidgetInput('${codeId}', this)"
-            onkeydown="event.stopPropagation()"
           >${escapeHtml(st.code)}</textarea>
         </div>
       `;
 
       const ta = widget.querySelector('textarea.code-input-layer');
       if (ta) {
+        ta.value = st.code;
         autoResizeCodeTextarea(ta, widget.querySelector('.code-highlight-layer'));
       }
+      restoreCodeFindMarks(widget);
     }
 
     function autoResizeCodeTextarea(ta, pre) {
@@ -568,9 +562,10 @@
     }
 
     function handleCodeWidgetInput(codeId, textareaEl) {
-      const widget = document.querySelector(`.code-widget[data-code-id="${codeId}"]`);
+      const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
+      widget.removeAttribute('data-search-marks');
       st.code = textareaEl.value;
       const pre = widget.querySelector('.code-highlight-layer');
       if (pre) {
@@ -581,20 +576,25 @@
     }
 
     function changeCodeWidgetLang(codeId, newLang) {
-      const widget = document.querySelector(`.code-widget[data-code-id="${codeId}"]`);
+      const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
+      flushPendingHistory();
       st.lang = newLang;
-      const pre = widget.querySelector('.code-highlight-layer');
-      if (pre) {
-        pre.innerHTML = highlightCodeByLanguage(st.code, st.lang);
+      let error = null;
+      if (newLang === 'json' && st.code.trim()) {
+        try { st.code = formatJsonText(st.code); } catch (reason) { error = reason; }
       }
+      widget.dataset.state = JSON.stringify(st);
+      mountCodeWidget(widget);
       saveCodeWidgetState(widget, st);
+      scheduleHistorySnapshot(getActiveTab().id, true);
+      if (error) return showJsonError(error, widget.querySelector('textarea'));
       showToast(`Resaltado de código: ${LANGUAGE_LABELS[newLang] || newLang}`);
     }
 
     function copyCodeWidgetContent(codeId) {
-      const widget = document.querySelector(`.code-widget[data-code-id="${codeId}"]`);
+      const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
       try {
@@ -606,7 +606,7 @@
     }
 
     function removeCodeWidget(codeId) {
-      const widget = document.querySelector(`.code-widget[data-code-id="${codeId}"]`);
+      const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       widget.remove();
       handleLiveSheetInput();
@@ -615,7 +615,7 @@
     }
 
     function mountAllCodeWidgetsInEditor() {
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (!editor) return;
       editor.querySelectorAll('.code-widget').forEach(w => mountCodeWidget(w));
     }

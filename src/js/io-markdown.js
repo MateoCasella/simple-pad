@@ -6,7 +6,7 @@
         try {
           const res = await window.simplePadDesktop.openFile();
           if (res && !res.canceled) {
-            processOpenedFileContent(res.fileName, res.content, res.filePath);
+            await processOpenedFileContent(res.fileName, res.content, res.filePath);
           }
         } catch (err) {
           showToast('No se pudo abrir el archivo');
@@ -17,32 +17,84 @@
       if (input) input.click();
     }
 
+    function portableNotes(notes) {
+      return notes.map(({filePath, diskCheckpoint, versionKey, ...note}) => note);
+    }
+
+    function canOpenBackup(snapshot) {
+      if (!isValidSessionSnapshot(snapshot)) return false;
+      const template = document.createElement('template');
+      const text = value => typeof value === 'string';
+      const id = value => text(value) && /^[\w.:-]+$/.test(value);
+      try {
+        for (const note of [...snapshot.tabs, ...(snapshot.trash || [])]) {
+          template.innerHTML = note.html;
+          for (const widget of template.content.querySelectorAll('.table-widget, .diagram-widget, .code-widget, .math-widget')) {
+            // Older widgets without data-state use the editor's documented defaults.
+            if (!widget.hasAttribute('data-state')) continue;
+            const data = JSON.parse(widget.dataset.state);
+            if (!data || typeof data !== 'object') return false;
+            if (widget.matches('.table-widget')) {
+              if (!Array.isArray(data.headers) || !data.headers.length || !data.headers.every(text) ||
+                  !Array.isArray(data.rows) || !data.rows.every(row => Array.isArray(row) && row.every(text))) return false;
+            } else if (widget.matches('.diagram-widget')) {
+              if (!Array.isArray(data.shapes) || !data.shapes.every(shape => shape && id(shape.id) &&
+                    Number.isFinite(shape.x) && Number.isFinite(shape.y) &&
+                    (shape.html === undefined || text(shape.html)) && (shape.text === undefined || text(shape.text))) ||
+                  !Array.isArray(data.connectors) || !data.connectors.every(c => c && id(c.id) && id(c.from) && id(c.to))) return false;
+            } else if (widget.matches('.math-widget')) {
+              if (!text(data.expr) || (data.mode !== undefined && !Object.hasOwn(SCIENCE_DISCIPLINES, data.mode))) return false;
+            } else if (!text(data.code) || (data.lang !== undefined && !text(data.lang))) return false;
+          }
+        }
+      } catch (_) { return false; }
+      return true;
+    }
+
     function processOpenedFileContent(fileName, content, filePath = null) {
       const text = String(content || '');
-      if (fileName.endsWith('.json')) {
-        try {
-          const parsed = JSON.parse(text);
-          if (parsed && Array.isArray(parsed.tabs)) {
-            appState.tabs = parsed.tabs;
-            appState.activeTabId = parsed.tabs[0].id;
-            saveTabsToStorage();
-            renderAll();
-            showToast('✓ Sesión de pestañas importada');
+      const isJson = /\.json$/i.test(fileName);
+      if (isJson) {
+        let backup;
+        try { backup = JSON.parse(text); } catch (_) { /* Preserve unfinished JSON as a text note. */ }
+        if (backup && Array.isArray(backup.tabs) && (
+            !backup.tabs.length || 'exportedAt' in backup || 'trash' in backup ||
+            backup.tabs.some(note => note && typeof note === 'object' && 'html' in note))) {
+          if (!canOpenBackup(backup)) {
+            showToast('El respaldo tiene datos inválidos. Tu sesión sigue abierta.');
             return;
           }
-        } catch (err) {}
+          const restore = notes => portableNotes(notes).map(note => ({...note, html:restoreNoteMarkup(note.html)}));
+          applySessionSnapshot({...backup, tabs:restore(backup.tabs), trash:restore(backup.trash || [])});
+          resetSessionHistory();
+          appState.savedRange = appState.activeDiagramId = appState.activeShapeContext = null;
+          selectEditingPane(false);
+          saveImportedSession();
+          applyTheme();
+          applyLanguage(appState.lang, true);
+          renderAll();
+          showToast('Sesión de pestañas importada');
+          return;
+        }
       }
 
-      let importedHtml = '';
+      let importedHtml = isJson ? jsonNoteForFile(text) : '';
       let restoredFormatted = false;
       const fmtMatch = text.match(/<!--NOTAFLOW_FMT_V1:([A-Za-z0-9+/=\s]+)-->/);
       if (/\.md$/i.test(fileName)) {
         importedHtml = convertMarkdownToTabHtml(text);
         restoredFormatted = true;
       } else if (/\.html?$/i.test(fileName)) {
-        importedHtml = sanitizeImportedHtml(text);
+        const parsed = new DOMParser().parseFromString(text, 'text/html');
+        const source = parsed.querySelector('template[data-simple-pad-note]');
+        const html = source ? decodeUtf8Base64(source.content.textContent) : parsed.body.innerHTML;
+        if (!canOpenBackup({tabs:[{id:'import', title:fileName, html}]})) {
+          showToast('El documento contiene bloques inválidos. Tu sesión sigue abierta.');
+          return;
+        }
+        importedHtml = restoreNoteMarkup(html);
         restoredFormatted = true;
-      } else if (fmtMatch) {
+      } else if (!isJson && fmtMatch) {
         try {
           importedHtml = sanitizeImportedHtml(decodeUtf8Base64(fmtMatch[1]));
           restoredFormatted = true;
@@ -55,16 +107,19 @@
       }
 
       const newTab = {
-        id: 'tab-' + Date.now(),
+        id: 'tab-' + crypto.randomUUID(),
         title: fileName,
         html: importedHtml,
         filePath: filePath || null
       };
+      const checkpointReady = filePath ? setOpeningCheckpoint(newTab, diskFormat(filePath)) : null;
+      selectEditingPane(false);
       appState.tabs.push(newTab);
       appState.activeTabId = newTab.id;
       saveTabsToStorage();
       renderAll();
       showToast(restoredFormatted ? `✓ "${fileName}" abierto con su formato completo` : `✓ Archivo "${fileName}" abierto en nueva pestaña`);
+      return checkpointReady;
     }
 
     function escapeAttrJson(obj) {
@@ -93,139 +148,147 @@
     }
 
     function parseMarkdownInlineToHtml(text) {
-      let s = escapeHtml(text || '');
-      // Restore intentional <u>...</u> and <small>...</small> tags safely
-      s = s.replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<u>$1</u>');
-      // Highlight ==text==
-      s = s.replace(/==([^=]+)==/g, '<span style="background-color: #fef08a; color: #0f172a;">$1</span>');
-      // Bold **text**
-      s = s.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-      // Strike ~~text~~
-      s = s.replace(/~~([^~]+)~~/g, '<s>$1</s>');
-      // Italic *text*
-      s = s.replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<i>$1</i>');
-      // Inline code `code`
-      s = s.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 font-mono text-[0.9em]">$1</code>');
-      return s;
+      function format(value) {
+        return escapeHtml(value)
+          .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<u>$1</u>')
+          .replace(/==([^=]+)==/g, '<span style="background-color:#fef08a;color:#0f172a">$1</span>')
+          .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+          .replace(/~~([^~]+)~~/g, '<s>$1</s>')
+          .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<i>$1</i>');
+      }
+      const token = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^)\s]+)\)/gi;
+      let html = '', end = 0;
+      for (const match of text.matchAll(token)) {
+        html += format(text.slice(end, match.index));
+        if (match[1]) {
+          const literal = /^ .* $/.test(match[2]) && match[2].trim() ? match[2].slice(1, -1) : match[2];
+          html += '<code>' + escapeHtml(literal) + '</code>';
+        } else {
+          const anchor = document.createElement('a');
+          anchor.setAttribute('href', match[4]);
+          anchor.innerHTML = format(match[3]);
+          html += anchor.outerHTML;
+        }
+        end = match.index + match[0].length;
+      }
+      return html + format(text.slice(end));
     }
 
     function buildDiagramWidgetHtmlFromMermaid(mermaidCode) {
-      const shapes = [];
-      const connectors = [];
-      const idMap = {};
-      const shapeByMermaidId = {};
-      let explicitBoardHeight = null;
-      const lines = (mermaidCode || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-
-      lines.forEach(line => {
-        if (/^(flowchart|graph)\b/i.test(line)) return;
-
-        // Native Mermaid comment for board height: %% board h=320
-        const boardMatch = line.match(/^%%\s*board\s+h=(\d+)/i);
-        if (boardMatch) {
-          explicitBoardHeight = Math.max(180, parseInt(boardMatch[1], 10));
-          return;
+      const shapes = [], connectors = [];
+      const nodes = new Map();
+      const board = {canvasW: 660, canvasH: 0};
+      function readNode(input) {
+        const match = input.match(/^([\w-]+?)(?=\s|[\[(;]|<-->|-->|---|$)/);
+        if (!match) return null;
+        const name = match[1];
+        let rest = input.slice(match[0].length).trimStart();
+        const circle = rest.match(/^\(\(\s*(?:"([^"]*)"|([\s\S]*?))\s*\)\)/);
+        const rect = rest.match(/^\[\s*(?:"([^"]*)"|([^\]]*))\s*\]/);
+        const spec = circle || rect;
+        if (spec) rest = rest.slice(spec[0].length).trimStart();
+        let shape = nodes.get(name);
+        if (!shape) {
+          const index = shapes.length;
+          shape = {id:'sh-' + index, type:'rect', x:36 + (index % 4) * 165,
+            y:46 + Math.floor(index / 4) * 120, w:128, h:64, html:escapeHtml(name)};
+          shapes.push(shape);
+          nodes.set(name, shape);
         }
-
-        // Native Mermaid comment for exact coordinates: %% pos N1 x=36 y=46 w=128 h=64 type=square
-        const posMatch = line.match(/^%%\s*pos\s+([A-Za-z0-9_]+)\s+x=(-?\d+)\s+y=(-?\d+)\s+w=(\d+)\s+h=(\d+)(?:\s+type=([a-zA-Z0-9_-]+))?/i);
-        if (posMatch) {
-          const target = shapeByMermaidId[posMatch[1]];
-          if (target) {
-            target.x = parseInt(posMatch[2], 10);
-            target.y = parseInt(posMatch[3], 10);
-            target.w = Math.max(28, parseInt(posMatch[4], 10));
-            target.h = Math.max(22, parseInt(posMatch[5], 10));
-            if (posMatch[6]) target.type = posMatch[6];
+        if (spec) {
+          const label = (spec[1] ?? spec[2]).replace(/#quot;/g, '"').replace(/#38;/g, '&');
+          shape.html = escapeHtml(label);
+          shape.type = circle ? 'circle' : 'rect';
+        }
+        return {shape, rest};
+      }
+      for (const source of mermaidCode.split(/\r?\n/)) {
+        const line = source.trim().replace(/;$/, '');
+        if (!line || /^(flowchart|graph)\b/i.test(line)) continue;
+        if (line.startsWith('%%')) {
+          const size = line.match(/^%%\s*board\s+h=(\d+)(?:\s+w=(\d+))?/);
+          if (size) {
+            board.canvasH = Number(size[1]);
+            if (size[2]) board.canvasW = Number(size[2]);
           }
-          return;
-        }
-
-        if (line.startsWith('%%')) return;
-
-        // Node definitions: N1["Label"] or N2(("Circle"))
-        const circleMatch = line.match(/^([A-Za-z0-9_]+)\(\("?([^")]+)"?\)\)$/);
-        if (circleMatch) {
-          const id = 'sh-' + Date.now() + '-' + shapes.length;
-          idMap[circleMatch[1]] = id;
-          const obj = {
-            id,
-            type: 'circle',
-            x: 36 + (shapes.length % 4) * 165,
-            y: 42 + Math.floor(shapes.length / 4) * 120,
-            w: 112,
-            h: 78,
-            html: escapeHtml(circleMatch[2]),
-            text: circleMatch[2]
-          };
-          shapes.push(obj);
-          shapeByMermaidId[circleMatch[1]] = obj;
-          return;
-        }
-        const rectMatch = line.match(/^([A-Za-z0-9_]+)\["?([^"\]]+)"?\]$/);
-        if (rectMatch) {
-          const id = 'sh-' + Date.now() + '-' + shapes.length;
-          idMap[rectMatch[1]] = id;
-          const obj = {
-            id,
-            type: 'rect',
-            x: 36 + (shapes.length % 4) * 165,
-            y: 46 + Math.floor(shapes.length / 4) * 120,
-            w: 128,
-            h: 64,
-            html: escapeHtml(rectMatch[2]),
-            text: rectMatch[2]
-          };
-          shapes.push(obj);
-          shapeByMermaidId[rectMatch[1]] = obj;
-          return;
-        }
-        // Connectors: N1 --> N2, N1 <--> N2, N1 --- N2
-        const connMatch = line.match(/^([A-Za-z0-9_]+)\s*(<-->|-->|---)\s*([A-Za-z0-9_]+)$/);
-        if (connMatch && idMap[connMatch[1]] && idMap[connMatch[3]]) {
-          const cType = connMatch[2] === '<-->' ? 'double-arrow' : (connMatch[2] === '---' ? 'none' : 'arrow');
-          connectors.push({
-            id: 'cn-' + Date.now() + '-' + connectors.length,
-            from: idMap[connMatch[1]],
-            to: idMap[connMatch[3]],
-            type: cType
+          const pos = line.match(/^%%\s*pos\s+([\w-]+) x=(-?\d+) y=(-?\d+) w=(\d+) h=(\d+) type=(rect|square|circle|text)\s*$/);
+          if (pos && nodes.has(pos[1])) Object.assign(nodes.get(pos[1]), {
+            x: Number(pos[2]), y: Number(pos[3]), w: Number(pos[4]), h: Number(pos[5]), type: pos[6]
           });
+          const kind = line.match(/^%%\s*connection type=(1-n|n-1|1-1)$/);
+          if (kind && connectors.length) connectors.at(-1).type = kind[1];
+          continue;
         }
-      });
+        let previous = readNode(line);
+        if (!previous) return null;
+        while (previous.rest) {
+          const edge = previous.rest.match(/^(<-->|-->|---)\s*/);
+          if (!edge) return null;
+          const next = readNode(previous.rest.slice(edge[0].length));
+          if (!next) return null;
+          connectors.push({id:'cn-' + connectors.length, from:previous.shape.id, to:next.shape.id,
+            type:edge[1] === '<-->' ? 'double-arrow' : edge[1] === '---' ? 'none' : 'arrow'});
+          previous = next;
+        }
+      }
+      if (!shapes.length) return null;
+      if (!board.canvasH) board.canvasH = Math.max(300, ...shapes.map(shape => shape.y + shape.h + 32));
+      const state = {...board, shapes, connectors};
+      return '<div class="diagram-widget" contenteditable="false" data-diagram-id="diag-' + crypto.randomUUID() +
+        '" data-state="' + escapeAttrJson(state) + '"></div>';
+    }
 
-      if (shapes.length === 0) return null;
-      const diagId = 'diag-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-      const maxBottom = shapes.reduce((acc, s) => Math.max(acc, (s.y || 0) + (s.h || 60) + 32), 240);
-      const state = {
-        canvasW: 660,
-        canvasH: explicitBoardHeight || Math.max(300, maxBottom),
-        shapes,
-        connectors
-      };
-      return `<div class="diagram-widget" contenteditable="false" data-diagram-id="${diagId}" data-state="${escapeAttrJson(state)}"></div>`;
+    function readMarkdownList(lines, start) {
+      const wrapper = document.createElement('div');
+      const levels = [];
+      let i = start;
+      while (i < lines.length) {
+        const match = lines[i].match(/^([ \t]*)([-+*]|\d+\.)\s+(.*)$/);
+        if (!match) break;
+        const indent = match[1].replace(/\t/g, '    ').length;
+        const tag = /^\d/.test(match[2]) ? 'ol' : 'ul';
+        while (levels.length && levels.at(-1).indent > indent) levels.pop();
+        if (levels.at(-1)?.indent === indent && levels.at(-1).list.localName !== tag) levels.pop();
+        if (!levels.length || levels.at(-1).indent !== indent) {
+          const list = document.createElement(tag);
+          list.className = tag === 'ol' ? 'list-decimal pl-6 my-1' : 'list-disc pl-6 my-1';
+          if (tag === 'ol' && parseInt(match[2], 10) !== 1) list.start = parseInt(match[2], 10);
+          (levels.at(-1)?.list.lastElementChild || wrapper).append(list);
+          levels.push({indent, list});
+        }
+        const li = document.createElement('li');
+        li.innerHTML = parseMarkdownInlineToHtml(match[3]);
+        levels.at(-1).list.append(li);
+        i++;
+      }
+      return {html: wrapper.innerHTML, next: i};
     }
 
     function convertMarkdownToTabHtml(mdText) {
       const lines = (mdText || '').replace(/\r\n/g, '\n').split('\n');
       const out = [];
       let i = 0;
-      let widgetSeed = Date.now();
+      const widgetSeed = crypto.randomUUID();
+      let scienceMeta = null;
 
       while (i < lines.length) {
         const line = lines[i];
         const trimmed = line.trim();
 
-        // 1. Fenced code block (```lang ... ```)
-        const fenceMatch = trimmed.match(/^```([A-Za-z0-9_+\-]*)\s*$/);
+        const science = trimmed.match(/^<!-- simple-pad science=(math|physics|chemistry)( preview)? -->$/);
+        if (science && lines[i + 1]?.trim().startsWith('$$')) {
+          scienceMeta = {mode:science[1], previewOnly:Boolean(science[2])};
+          i++;
+          continue;
+        }
+        const fenceMatch = trimmed.match(/^(`{3,}|~{3,})([\w+-]*)\s*$/);
         if (fenceMatch) {
-          const rawLang = fenceMatch[1] || '';
+          const fence = fenceMatch[1], rawLang = fenceMatch[2];
+          const end = new RegExp('^' + fence[0] + '{' + fence.length + ',}\\s*$');
           const buf = [];
           i++;
-          while (i < lines.length && !lines[i].trim().startsWith('```')) {
-            buf.push(lines[i]);
-            i++;
-          }
-          if (i < lines.length) i++; // consume closing ```
+          while (i < lines.length && !end.test(lines[i].trimStart())) buf.push(lines[i++]);
+          if (i < lines.length) i++;
           const codeStr = buf.join('\n');
           if (rawLang.toLowerCase() === 'mermaid') {
             const diagHtml = buildDiagramWidgetHtmlFromMermaid(codeStr);
@@ -234,7 +297,7 @@
               continue;
             }
           }
-          const codeId = 'code-' + (++widgetSeed);
+          const codeId = 'code-' + (widgetSeed + '-' + i);
           const lang = normalizeImportedCodeLang(rawLang);
           out.push(`<div class="code-widget" contenteditable="false" data-code-id="${codeId}" data-state="${escapeAttrJson({ lang, code: codeStr })}"></div>`);
           continue;
@@ -261,9 +324,11 @@
             }
           }
           const expr = exprLines.join('\n').trim();
-          const mode = detectScienceModeFromExpr(expr);
-          const mathId = 'math-' + (++widgetSeed);
-          out.push(`<div class="math-widget" contenteditable="false" data-math-id="${mathId}" data-state="${escapeAttrJson({ expr, mode, previewOnly: false })}"></div>`);
+          const mode = scienceMeta?.mode || detectScienceModeFromExpr(expr);
+          const previewOnly = scienceMeta?.previewOnly || false;
+          scienceMeta = null;
+          const mathId = 'math-' + (widgetSeed + '-' + i);
+          out.push(`<div class="math-widget" contenteditable="false" data-math-id="${mathId}" data-state="${escapeAttrJson({ expr, mode, previewOnly })}"></div>`);
           continue;
         }
 
@@ -280,30 +345,15 @@
             i++;
           }
           if (rows.length === 0) rows.push(headers.map(() => ''));
-          const tblId = 'tbl-' + (++widgetSeed);
+          const tblId = 'tbl-' + (widgetSeed + '-' + i);
           out.push(`<div class="table-widget" contenteditable="false" data-table-id="${tblId}" data-state="${escapeAttrJson({ headers, rows })}"></div>`);
           continue;
         }
 
-        // 4. Unordered list (- item or * item)
-        if (/^[-*]\s+/.test(trimmed)) {
-          const items = [];
-          while (i < lines.length && /^[-*]\s+/.test(lines[i].trim())) {
-            items.push(`<li>${parseMarkdownInlineToHtml(lines[i].trim().replace(/^[-*]\s+/, ''))}</li>`);
-            i++;
-          }
-          out.push(`<ul class="list-disc pl-6 my-1">${items.join('')}</ul>`);
-          continue;
-        }
-
-        // 5. Ordered list (1. item)
-        if (/^\d+\.\s+/.test(trimmed)) {
-          const items = [];
-          while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
-            items.push(`<li>${parseMarkdownInlineToHtml(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
-            i++;
-          }
-          out.push(`<ol class="list-decimal pl-6 my-1">${items.join('')}</ol>`);
+        if (/^(?:[-+*]|\d+\.)\s+/.test(trimmed)) {
+          const list = readMarkdownList(lines, i);
+          out.push(list.html);
+          i = list.next;
           continue;
         }
 
@@ -341,15 +391,12 @@
       return out.length > 0 ? out.join('') : '<div class="txt-mediano"><br></div>';
     }
 
-    function handleFileOpened(event) {
-      const file = event.target.files && event.target.files[0];
+    async function handleFileOpened(event) {
+      const file = event.target.files?.[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = function(e) {
-        processOpenedFileContent(file.name, e.target.result || '', null);
-      };
-      reader.readAsText(file);
       event.target.value = '';
+      try { processOpenedFileContent(file.name, await file.text()); }
+      catch (error) { showToast('No se pudo abrir el archivo'); }
     }
 
     // ==========================================
@@ -368,8 +415,18 @@
         if (tag === 'strong' || tag === 'b') return inner.trim() ? `**${inner}**` : inner;
         if (tag === 'em' || tag === 'i') return inner.trim() ? `*${inner}*` : inner;
         if (tag === 's' || tag === 'strike' || tag === 'del') return inner.trim() ? `~~${inner}~~` : inner;
-        if (tag === 'u') return inner.trim() ? `<u>${inner}</u>` : inner;
-        if (tag === 'code') return `\`${inner}\``;
+        if (tag === 'u') return inner.trim() ? '<u>' + inner + '</u>' : inner;
+        if (tag === 'a' && /^(https?:\/\/|mailto:)/i.test(node.getAttribute('href') || '')) {
+          return '[' + inner + '](' + node.getAttribute('href') + ')';
+        }
+        if (tag === 'code') {
+          const literal = node.textContent || '';
+          const ticks = String.fromCharCode(96);
+          const runs = literal.match(/`+/g) || [];
+          const fence = ticks.repeat(runs.reduce((max, item) => Math.max(max, item.length + 1), 1));
+          const pad = literal.startsWith(ticks) || literal.endsWith(ticks) || /^ .* $/.test(literal) ? ' ' : '';
+          return fence + pad + literal + pad + fence;
+        }
         if (tag === 'mark' || (node.style && node.style.backgroundColor && node.style.backgroundColor !== 'transparent')) {
           return inner.trim() ? `==${inner}==` : inner;
         }
@@ -383,7 +440,41 @@
       }
 
       const blocks = [];
-      Array.from(container.childNodes).forEach(node => {
+      function emitChildren(parent) {
+        let inline = '';
+        function flush() {
+          if (inline.trim()) blocks.push(inline.trim());
+          inline = '';
+        }
+        for (const child of parent.childNodes) {
+          if (child.nodeType === 1 && child.matches('div, p, ul, ol, pre, h1, h2, h3, section, article, blockquote')) {
+            flush();
+            emitBlock(child);
+          } else {
+            inline += serializeInline(child);
+          }
+        }
+        flush();
+      }
+
+      function listLines(list, indent = '') {
+        const lines = [];
+        let index = Number(list.getAttribute('start')) || 1;
+        for (const li of list.children) {
+          if (li.tagName !== 'LI') continue;
+          const marker = list.tagName === 'OL' ? (index++) + '.' : '-';
+          const nestedIndent = indent + ' '.repeat(marker.length + 1);
+          const body = li.cloneNode(true);
+          body.querySelectorAll('ul, ol').forEach(n => n.remove());
+          lines.push(indent + marker + ' ' + serializeInline(body).trim());
+          for (const nested of li.querySelectorAll('ul, ol')) {
+            if (nested.parentElement.closest('ul, ol') === list) lines.push(...listLines(nested, nestedIndent));
+          }
+        }
+        return lines;
+      }
+
+      function emitBlock(node) {
         if (node.nodeType === 3) {
           const t = (node.nodeValue || '').trim();
           if (t) blocks.push(t);
@@ -410,27 +501,30 @@
         if (node.classList.contains('code-widget')) {
           const st = parseCodeWidgetState(node);
           const lang = st.lang || '';
-          blocks.push('```' + lang + '\n' + (st.code || '') + '\n```');
+          const runs = (st.code || '').match(/`+/g) || [];
+          const fence = '`'.repeat(runs.reduce((size, run) => Math.max(size, run.length + 1), 3));
+          blocks.push(fence + lang + '\n' + st.code + '\n' + fence);
           return;
         }
 
         if (node.classList.contains('math-widget')) {
           const st = parseMathWidgetState(node);
-          blocks.push('$$\n' + (st.expr || '') + '\n$$');
+          blocks.push('<!-- simple-pad science=' + st.mode + (st.previewOnly ? ' preview' : '') + ' -->\n$$\n' + st.expr + '\n$$');
           return;
         }
 
         if (node.classList.contains('diagram-widget')) {
           const st = parseDiagramState(node);
+          const boardW = Math.round(st.canvasW || 660);
           const boardH = Math.round(st.canvasH || st.boardHeight || st.height || 300);
-          const mLines = ['```mermaid', 'flowchart LR', `  %% board h=${boardH}`];
+          const mLines = ['```mermaid', 'flowchart LR', `  %% board h=${boardH} w=${boardW}`];
           const idMap = {};
           (st.shapes || []).forEach((s, idx) => {
             const mId = `N${idx + 1}`;
             idMap[s.id] = mId;
             const d = document.createElement('div');
             d.innerHTML = s.html !== undefined ? s.html : (s.text || '');
-            const lbl = (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim().replace(/"/g, "'") || s.type;
+            const lbl = (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim().replace(/&/g, '#38;').replace(/"/g, '#quot;') || s.type;
             if (s.type === 'circle') {
               mLines.push(`  ${mId}(("${lbl}"))`);
             } else {
@@ -450,6 +544,7 @@
             const cType = c.type || 'arrow';
             const link = cType === 'double-arrow' ? '<-->' : (cType === 'none' ? '---' : '-->');
             mLines.push(`  ${a} ${link} ${b}`);
+            if (['1-n','n-1','1-1'].includes(cType)) mLines.push('  %% connection type=' + cType);
           });
           mLines.push('```');
           blocks.push(mLines.join('\n'));
@@ -457,14 +552,13 @@
         }
 
         const tag = node.tagName.toLowerCase();
-        if (tag === 'ul') {
-          const items = Array.from(node.querySelectorAll(':scope > li')).map(li => `- ${serializeInline(li).trim()}`);
+        if (tag === 'ul' || tag === 'ol') {
+          const items = listLines(node);
           if (items.length) blocks.push(items.join('\n'));
           return;
         }
-        if (tag === 'ol') {
-          const items = Array.from(node.querySelectorAll(':scope > li')).map((li, i) => `${i + 1}. ${serializeInline(li).trim()}`);
-          if (items.length) blocks.push(items.join('\n'));
+        if (node.querySelector('div, p, ul, ol, pre, h1, h2, h3, section, article, blockquote')) {
+          emitChildren(node);
           return;
         }
 
@@ -473,9 +567,10 @@
         if (node.classList.contains('txt-grande') || tag === 'h1') {
           blocks.push(`# ${lineText}`);
         } else {
-          blocks.push(lineText);
+          blocks.push(node.classList.contains('txt-chico') ? '<small>' + lineText + '</small>' : lineText);
         }
-      });
+      }
+      emitChildren(container);
 
       const body = blocks.join('\n\n');
       return title ? `<!-- Archivo: ${title} -->\n\n${body}\n` : `${body}\n`;
@@ -495,34 +590,143 @@
       return new TextDecoder().decode(bytes);
     }
 
-    function sanitizeImportedHtml(rawHtml) {
-      const tmp = document.createElement('div');
-      tmp.innerHTML = rawHtml || '';
-      tmp.querySelectorAll('script, iframe, object, embed').forEach(el => el.remove());
-      return tmp.innerHTML;
+    const noteWidgets = '.code-widget, .table-widget, .math-widget, .diagram-widget';
+
+    function compactNoteMarkup(editor) {
+      const copy = editor.cloneNode(true);
+      for (const widget of copy.querySelectorAll(noteWidgets)) widget.replaceChildren();
+      return copy.innerHTML;
     }
 
-    function buildTxtPayloadForTab(tab) {
-      const editor = document.getElementById('liveSheetEditor');
-      const liveHtml = (tab && tab.id === appState.activeTabId && editor) ? editor.innerHTML : (tab.html || '');
-      const plain = getPlainTextFromEditor();
-      const hasRichHtml = /<(b|strong|i|em|u|s|strike|mark|ul|ol|li|span|table)|class="[^"]*(txt-grande|txt-chico|hl-yellow|table-widget|code-widget|math-widget|diagram-widget|tab-mention-chip)/i.test(liveHtml);
-      if (hasRichHtml) {
-        return plain + '\n\n<!--NOTAFLOW_FMT_V1:' + encodeUtf8Base64(liveHtml) + '-->';
+    function sanitizeImportedHtml(rawHtml) {
+      const template = document.createElement('template');
+      template.innerHTML = rawHtml || '';
+      template.content.querySelectorAll('script, style, link, meta, base, iframe, object, embed, form, template, audio, video, svg, math').forEach(el => el.remove());
+      for (const el of template.content.querySelectorAll('*')) {
+        for (const name of el.getAttributeNames()) {
+          if (/^on/i.test(name) || ['srcdoc','src','srcset','action','formaction','autofocus','id','name'].includes(name)) el.removeAttribute(name);
+          if (name === 'href' && !/^(https?:|mailto:|#)/i.test(el.getAttribute(name))) el.removeAttribute(name);
+          if (/^data-(diagram|code|table|math)-id$/.test(name) && !/^[\\w.:-]+$/.test(el.getAttribute(name))) el.removeAttribute(name);
+        }
+        if (el.matches('.tab-mention-chip')) {
+          const id = el.dataset.targetTabId || '';
+          if (/^[\\w.:-]+$/.test(id)) el.setAttribute('onclick', "openMentionedTab('" + id + "')");
+        }
       }
-      return plain;
+      return template.innerHTML;
     }
+
+    function restoreNoteMarkup(html) {
+      const template = document.createElement('template');
+      template.innerHTML = sanitizeImportedHtml(html);
+      for (const widget of template.content.querySelectorAll(noteWidgets)) {
+        widget.replaceChildren();
+        if (widget.matches('.table-widget')) {
+          const state = parseTableState(widget);
+          state.headers = state.headers.map(sanitizeImportedHtml);
+          state.rows = state.rows.map(row => row.map(sanitizeImportedHtml));
+          widget.dataset.state = JSON.stringify(state);
+        } else if (widget.matches('.diagram-widget')) {
+          const state = parseDiagramState(widget);
+          for (const shape of state.shapes) {
+            if (typeof shape.html === 'string') shape.html = sanitizeImportedHtml(shape.html);
+          }
+          widget.dataset.state = JSON.stringify(state);
+        }
+      }
+      return template.innerHTML;
+    }
+
+    function buildExportNote() {
+      const sheet = document.createElement('article');
+      sheet.className = 'exported-note';
+      sheet.innerHTML = getActiveEditor().innerHTML;
+      for (const widget of sheet.querySelectorAll('.code-widget')) {
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = parseCodeWidgetState(widget).code;
+        pre.append(code);
+        widget.replaceWith(pre);
+      }
+      for (const widget of sheet.querySelectorAll('.math-widget')) {
+        const state = parseMathWidgetState(widget);
+        const block = document.createElement('div');
+        block.className = 'math-preview-area';
+        block.innerHTML = renderMathPreviewHtml(state.expr, state.mode);
+        widget.replaceWith(block);
+      }
+      for (const widget of sheet.querySelectorAll('.table-widget')) {
+        const {headers, rows} = parseTableState(widget);
+        const table = document.createElement('table');
+        const head = table.createTHead().insertRow();
+        for (const header of headers) head.appendChild(document.createElement('th')).innerHTML = header;
+        const body = table.createTBody();
+        for (const values of rows) {
+          const row = body.insertRow();
+          for (const value of values) row.insertCell().innerHTML = value;
+        }
+        widget.replaceWith(table);
+      }
+      for (const widget of sheet.querySelectorAll('.diagram-widget')) {
+        const state = parseDiagramState(widget);
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = widget.querySelector('svg.diagram-svg-layer') || document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'diagram-export');
+        svg.setAttribute('width', state.canvasW);
+        svg.setAttribute('viewBox', '0 0 ' + state.canvasW + ' ' + state.canvasH);
+        svg.querySelectorAll('.diagram-connector-hit').forEach(line => line.remove());
+        for (const shape of state.shapes) {
+          const {w, h} = getShapeDimensions(shape);
+          const x = Number(shape.x) || 0, y = Number(shape.y) || 0;
+          if (shape.type !== 'text') {
+            const circle = shape.type === 'circle';
+            const outline = document.createElementNS(ns, circle ? 'ellipse' : 'rect');
+            const bounds = circle ? {cx: x + w/2, cy: y + h/2, rx: w/2, ry: h/2} : {x, y, width: w, height: h};
+            for (const [name, value] of Object.entries(bounds)) outline.setAttribute(name, value);
+            outline.setAttribute('fill', 'white');
+            outline.setAttribute('stroke', '#475569');
+            svg.append(outline);
+          }
+          const box = document.createElementNS(ns, 'foreignObject');
+          for (const [name, value] of Object.entries({x, y, width: w, height: h})) box.setAttribute(name, value);
+          const label = document.createElement('div');
+          label.className = 'shape-label';
+          if (typeof shape.html === 'string') label.innerHTML = shape.html;
+          else label.textContent = shape.text || '';
+          box.append(label);
+          svg.append(box);
+        }
+        widget.replaceWith(svg);
+      }
+      for (const el of sheet.querySelectorAll('script, style, link, meta, base, iframe, object, embed, form, button, select, input, textarea')) el.remove();
+      for (const el of sheet.querySelectorAll('*')) {
+        for (const attr of el.getAttributeNames()) {
+          if ((attr !== 'data-dot' && /^(on|data-)/i.test(attr)) || ['contenteditable','spellcheck','tabindex','autofocus'].includes(attr)) el.removeAttribute(attr);
+        }
+      }
+      return sheet;
+    }
+
+    window.addEventListener('beforeprint', () => {
+      document.getElementById('printedNote')?.remove();
+      const sheet = buildExportNote();
+      sheet.id = 'printedNote';
+      document.body.append(sheet);
+    });
+    window.addEventListener('afterprint', () => document.getElementById('printedNote')?.remove());
 
     function quickSaveActiveTab() {
       const tab = getActiveTab();
       if (!tab) return;
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       const liveHtml = editor ? editor.innerHTML : (tab.html || '');
       const hasRich = /<(b|strong|i|em|u|s|strike|mark|ul|ol|li|table)\b|class="[^"]*(txt-grande|txt-chico|hl-yellow|table-widget|code-widget|math-widget|diagram-widget)/i.test(liveHtml);
       let ext = 'txt';
       if (tab.filePath) {
-        const m = tab.filePath.match(/\.(md|txt|html)$/i);
+        const m = tab.filePath.match(/\.(md|txt|html?|json)$/i);
         if (m) ext = m[1].toLowerCase();
+      } else if (/\.json$/i.test(tab.title || '')) {
+        ext = 'json';
       } else if (/\.md$/i.test(tab.title || '') || hasRich) {
         ext = 'md';
       }
@@ -532,14 +736,32 @@
     async function downloadActiveTab(ext, silentIfLinked = false) {
       const tab = getActiveTab();
       if (!tab) return;
-      const editor = document.getElementById('liveSheetEditor');
+      const editor = getActiveEditor();
       if (editor) tab.html = editor.innerHTML;
-      let baseName = (tab.title || 'nota').replace(/\.(txt|md|html)$/i, '');
+      const baseName = (tab.title || 'nota').replace(/\.(txt|md|html?|json)$/i, '');
       const filename = `${baseName}.${ext}`;
       let payload = '';
       let mime = 'text/plain;charset=utf-8';
-      if (ext === 'html') {
-        payload = tab.html || '';
+      if (ext === 'json') {
+        const blocks = editor.querySelectorAll('.code-widget');
+        let source = getPlainTextFromEditor(editor);
+        let errorTarget = editor;
+        if (blocks.length === 1) {
+          const content = parseCodeWidgetState(blocks[0]);
+          const remainder = editor.cloneNode(true);
+          remainder.querySelector('.code-widget').remove();
+          if (content.lang === 'json' && !getPlainTextFromEditor(remainder).trim()) {
+            errorTarget = blocks[0].querySelector('textarea') || editor;
+            source = errorTarget === editor ? content.code : errorTarget.value;
+          }
+        }
+        try { payload = formatJsonText(source); }
+        catch (error) { showJsonError(error, errorTarget, source); return; }
+        mime = 'application/json;charset=utf-8';
+      } else if (ext === 'html' || ext === 'htm') {
+        const styles = document.getElementById('noteExportStyles').textContent;
+        payload = '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' +
+          escapeHtml(tab.title) + '</title><style>' + styles + '</style></head><body>' + buildExportNote().outerHTML + '<template data-simple-pad-note>' + encodeUtf8Base64(compactNoteMarkup(editor)) + '</template></body></html>';
         mime = 'text/html;charset=utf-8';
       } else if (ext === 'md') {
         payload = convertTabHtmlToMarkdown(tab.html || '', null);
@@ -549,27 +771,32 @@
       }
 
       if (window.simplePadDesktop && window.simplePadDesktop.isDesktop) {
-        try {
-          const canOverwrite = silentIfLinked && tab.filePath && tab.filePath.toLowerCase().endsWith('.' + ext.toLowerCase());
-          const res = await window.simplePadDesktop.saveFile({
-            filePath: canOverwrite ? tab.filePath : null,
-            defaultName: filename,
-            content: payload,
-            ext
-          });
-          if (res && !res.canceled) {
-            tab.filePath = res.filePath;
-            if (res.fileName) {
-              tab.title = res.fileName;
-              renderTabsBar();
-            }
-            saveTabsToStorage();
-            showToast(canOverwrite ? `✓ Guardado en ${res.fileName}` : `✓ Guardado en disco: ${res.fileName}`);
+        const content = currentFileContent(tab, ext);
+        const historyNote = {id:tab.id, versionKey:tab.versionKey, html:tab.html, title:tab.title};
+        return queueNoteSave(tab.id, async () => {
+          const sameSource = item => (item.id === tab.id || item.tabId === tab.id) && item.versionKey === historyNote.versionKey;
+          const source = appState.tabs.find(sameSource) || appState.trash.find(sameSource);
+          const currentPath = source?.filePath || tab.filePath;
+          const canOverwrite = silentIfLinked && currentPath && currentPath.toLowerCase().endsWith('.' + ext.toLowerCase());
+          let checkpoint, result;
+          try {
+            checkpoint = await makeFileCheckpoint(ext, content);
+            result = await window.simplePadDesktop.saveFile({
+              filePath:canOverwrite ? currentPath : null, defaultName:filename, content:payload, ext
+            });
+          } catch (_) {
+            showToast(t('Error al guardar en disco', 'Could not save the file'));
+            return;
           }
-        } catch (err) {
-          showToast('Error al guardar en disco');
-        }
-        return;
+          if (!result || result.canceled) return;
+          checkpoint.savedAt = result.savedAt || Date.now();
+          syncSavedFile(result.filePath, checkpoint, tab.id, result.fileName, historyNote.versionKey);
+          fileChanges?.postMessage({path:result.filePath, checkpoint});
+          if (typeof noteVersions !== 'undefined') {
+            noteVersions.captureManual({...historyNote, title:result.fileName || historyNote.title});
+          }
+          showToast(t('Guardado en disco: ', 'Saved to disk: ') + result.fileName);
+        });
       }
 
       const blob = new Blob([payload], { type: mime });
