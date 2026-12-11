@@ -20,6 +20,7 @@ namespace SimplePadSetup {
             bool silent = args.Any(a => a.Equals("/S", StringComparison.OrdinalIgnoreCase));
 #if UNINSTALLER
             const bool remove = true;
+            bool isWorker = false;
 #else
             const bool remove = false;
 #endif
@@ -33,6 +34,7 @@ namespace SimplePadSetup {
                     Process.Start(new ProcessStartInfo(temp, "/worker " + Process.GetCurrentProcess().Id + (silent ? " /S" : "")) { UseShellExecute=false });
                     return 0;
                 }
+                isWorker = true;
                 int parent;
                 if (args.Length > 1 && Int32.TryParse(args[1], out parent)) {
                     try { using (var p = Process.GetProcessById(parent)) p.WaitForExit(10000); }
@@ -53,7 +55,32 @@ namespace SimplePadSetup {
                 if (!silent) MessageBox.Show(error.Message, "Simple Pad", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
+#if UNINSTALLER
+            finally {
+                if (isWorker) ScheduleSelfDelete();
+            }
+#endif
         }
+
+#if UNINSTALLER
+        static void ScheduleSelfDelete() {
+            try {
+                string exePath = Path.GetFullPath(Application.ExecutablePath);
+                string tempDir = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string fileName = Path.GetFileName(exePath);
+                if (exePath.StartsWith(tempDir, StringComparison.OrdinalIgnoreCase) &&
+                    fileName.StartsWith("SimplePad-Uninstall-", StringComparison.OrdinalIgnoreCase) &&
+                    exePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = "cmd.exe";
+                    psi.Arguments = "/d /c ping -n 3 127.0.0.1 >nul & del /f /q \"" + exePath + "\"";
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    Process.Start(psi);
+                }
+            } catch {}
+        }
+#endif
     }
 
     internal sealed class SetupWindow : Form {

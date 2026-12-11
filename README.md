@@ -31,7 +31,7 @@ A lightweight, 100% offline technical notepad (`v1.3.0`). It combines the speed 
   - Switch between **Disabled**, **Suggest only** (underlined hints), and **Correct while typing** (`Format → Spellcheck & autocorrect`, undoable with `Ctrl+Z`), including inside table cells and diagram shapes, and manage a personal dictionary via right-click (`Add to my dictionary`) or the settings dialog.
 - **Clean Export & Import**:
   - Plain text `.txt`, `.html`, full `.json` session backup, clean PDF (`@media print`), **Copy for AI (Markdown)** with provider-aware token estimator, and bidirectional `.md` that reconstructs headings, formatting, custom list styles (`circle`, `square`, `dash`, `alpha`, `roman`), interactive `@tab` mentions, intentional blank lines, formatted table cells, code, science blocks, and **exact canvas coordinates / rich shape markup** via native Mermaid `%%` comments (guarding opens against binary files and files over 20 MB).
-- **Productivity**: bilingual UI (Spanish / English), split view (`Alt+D`) with active-pane widget editing and formatting-preserving uppercase/lowercase conversion, local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search with regex support, aligned logical line-number gutter, and note-based word autocomplete.
+- **Productivity**: bilingual UI (Spanish / English) with non-colliding `Alt` menu mnemonics and `Alt+=` / `Alt+-` zoom shortcuts, split view (`Alt+D`) with active-pane widget editing and formatting-preserving uppercase/lowercase conversion, local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search with regex support, aligned logical line-number gutter, and note-based word autocomplete.
 
 ## Installation and Usage
 

@@ -230,4 +230,26 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     leftMathEn: 'Preview',
     rightMathEn: 'Preview'
   });
+
+  // #26: Alt+= and Alt+- adjust zoomPercent cleanly.
+  await run(() => resetZoom());
+  const zoomStart = await run(() => appState.zoomPercent);
+  await key('=', ['alt']);
+  const zoomPlus = await run(() => appState.zoomPercent);
+  await key('-', ['alt']);
+  const zoomBack = await run(() => appState.zoomPercent);
+  assert.deepEqual([zoomStart, zoomPlus, zoomBack], [100, 110, 100]);
+
+  // #27: Alt menu mnemonics match visible labels in both ES and EN without colliding with Alt+O.
+  await key('A', ['alt']);
+  assert.equal(await run(() => !document.getElementById('menuArchivo').classList.contains('hidden')), true);
+  await key('F', ['alt']);
+  assert.equal(await run(() => !document.getElementById('menuFormato').classList.contains('hidden')), true);
+  await run(() => { closeAllMenus(); setLanguage('en'); });
+  assert.equal(await run(() => document.querySelector('button[onclick="toggleMenu(\'menuFormato\')"]').innerHTML), 'Fo<u>r</u>mat');
+  await key('R', ['alt']);
+  assert.equal(await run(() => !document.getElementById('menuFormato').classList.contains('hidden')), true);
+  await key('F', ['alt']);
+  assert.equal(await run(() => !document.getElementById('menuArchivo').classList.contains('hidden')), true);
+  await run(() => { closeAllMenus(); setLanguage('es'); });
 };

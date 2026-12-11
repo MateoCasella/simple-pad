@@ -896,8 +896,10 @@
       z-index: 1;
     }
     .math-source-editor:has(textarea.hidden) { display: none; }
-    .math-widget.math-find-current .math-source-editor:has(textarea.hidden) { display: block; }
-    .math-widget.math-find-current .math-source-editor:has(textarea.hidden) .math-search-layer {
+    .math-widget.math-find-current .math-source-editor:has(textarea.hidden),
+    .math-source-editor:has(textarea.hidden):has(.hl-yellow) { display: block; }
+    .math-widget.math-find-current .math-source-editor:has(textarea.hidden) .math-search-layer,
+    .math-source-editor:has(textarea.hidden):has(.hl-yellow) .math-search-layer {
       position: static;
       color: inherit;
     }

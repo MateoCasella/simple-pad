@@ -12,7 +12,7 @@
         'Versión': 'Version',
         'Cerrar': 'Close',
         'Edición': '<u>E</u>dit',
-        'Formato': 'F<u>o</u>rmat',
+        'Formato': 'Fo<u>r</u>mat',
         'Ver': '<u>V</u>iew',
 
         // Menu Archivo
@@ -205,7 +205,7 @@
       const topTriggers = [
         { sel: 'button[onclick="toggleMenu(\'menuArchivo\')"]', es: '<u>A</u>rchivo', en: '<u>F</u>ile' },
         { sel: 'button[onclick="toggleMenu(\'menuEdicion\')"]', es: '<u>E</u>dición', en: '<u>E</u>dit' },
-        { sel: 'button[onclick="toggleMenu(\'menuFormato\')"]', es: '<u>F</u>ormato', en: 'F<u>o</u>rmat' },
+        { sel: 'button[onclick="toggleMenu(\'menuFormato\')"]', es: '<u>F</u>ormato', en: 'Fo<u>r</u>mat' },
         { sel: 'button[onclick="toggleMenu(\'menuVer\')"]',     es: '<u>V</u>er',     en: '<u>V</u>iew' },
         { sel: 'button[onclick="toggleMenu(\'menuAyuda\')"]',   es: 'Ayuda',          en: 'Help' }
       ];

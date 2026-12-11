@@ -235,4 +235,25 @@ module.exports = async ({run, key, reload}) => {
   assert.deepEqual(right, ['1/2', 'izquierda intacta', 'derechaQA = 3\notra = derechaQA + 1', true]);
   await key('Escape');
   assert.equal(await run(() => findReplaceBar.classList.contains('hidden')), true);
+
+  const persistentMathHl = await run(() => {
+    const splitEd = document.getElementById('splitSheetEditor');
+    const widget = splitEd.querySelector('.math-widget');
+    const source = widget.querySelector('.math-source-editor');
+    toggleFindReplaceBar(true, false);
+    findInput.value = 'derechaQA';
+    runFindPreview();
+    highlightCurrentFindMatch();
+    toggleFindReplaceBar(false);
+    const visibleWithHighlight = getComputedStyle(source).display;
+    toggleFindReplaceBar(true, false);
+    findInput.value = 'derechaQA';
+    runFindPreview();
+    highlightCurrentFindMatch();
+    toggleFindReplaceBar(false);
+    const hiddenAfterClear = getComputedStyle(source).display;
+    toggleSplitView(false);
+    return { visibleWithHighlight, hiddenAfterClear };
+  });
+  assert.deepEqual(persistentMathHl, { visibleWithHighlight: 'block', hiddenAfterClear: 'none' });
 };

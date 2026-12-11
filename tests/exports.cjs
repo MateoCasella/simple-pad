@@ -268,6 +268,25 @@ module.exports = async function testExports({ run, reload, window }) {
   });
   assert.ok(wave2Exports.reMentionTarget.length > 0);
 
+  const pdfTitleRes = await run(async () => {
+    createNewTab();
+    const tab = getActiveTab();
+    tab.title = 'reporte.md';
+    refreshFileIndicators();
+    const origPrint = window.print;
+    let duringPrint = '';
+    window.print = () => { duringPrint = document.title; };
+    try {
+      exportActiveTabToPDF();
+      await new Promise(r => setTimeout(r, 180));
+    } finally {
+      window.print = origPrint;
+    }
+    return { duringPrint, restored: document.title };
+  });
+  assert.equal(pdfTitleRes.duringPrint, 'reporte');
+  assert.ok(pdfTitleRes.restored.includes('Simple Pad'));
+
   const {spawnSync} = require('node:child_process');
   const fs = require('node:fs');
   const path = require('node:path');
