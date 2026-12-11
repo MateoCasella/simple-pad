@@ -837,6 +837,22 @@
       } else if (e.altKey && e.key.toLowerCase() === 't') {
         e.preventDefault();
         toggleTheme();
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {
+        e.preventDefault();
+        changeZoom(10);
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract')) {
+        e.preventDefault();
+        changeZoom(-10);
+      } else if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['a', 'e', 'f', 'r', 'v'].includes(e.key.toLowerCase())) {
+        const k = e.key.toLowerCase();
+        const isEn = typeof appState !== 'undefined' && appState.lang === 'en';
+        const menuMap = isEn
+          ? { f: 'menuArchivo', e: 'menuEdicion', r: 'menuFormato', v: 'menuVer' }
+          : { a: 'menuArchivo', e: 'menuEdicion', f: 'menuFormato', v: 'menuVer' };
+        if (menuMap[k]) {
+          e.preventDefault();
+          toggleMenu(menuMap[k]);
+        }
       }
     });
 

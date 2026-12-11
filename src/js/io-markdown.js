@@ -925,7 +925,7 @@
       const tab = getActiveTab();
       const origTitle = document.title;
       if (tab && tab.title) {
-        document.title = tab.title.replace(/\.txt$/i, '');
+        document.title = tab.title.replace(/\.(txt|md|html?|json)$/i, '');
       }
       closeAllMenus();
       showToast('Preparando vista limpia para PDF...');
@@ -933,7 +933,8 @@
         try {
           window.print();
         } catch (e) {}
-        document.title = origTitle;
+        if (typeof refreshFileIndicators === 'function') refreshFileIndicators();
+        else document.title = origTitle;
       }, 120);
     }
 
