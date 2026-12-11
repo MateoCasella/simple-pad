@@ -1,6 +1,6 @@
 # Simple Pad
 
-A lightweight, 100% offline technical notepad (`v1.3.0`). It combines the speed of classic Notepad with interactive blocks for diagrams, tables, syntax-highlighted code, JSON inspection, and scientific notation (Math, Physics, and Chemistry).
+A lightweight, 100% offline technical notepad (`v1.3.1`). It combines the speed of classic Notepad with interactive blocks for diagrams, tables, syntax-highlighted code, JSON inspection, and scientific notation (Math, Physics, and Chemistry).
 
 - **Try online (no installation required):** https://mateocasella.github.io/simple-pad/
 - **Download for Windows (`.exe` Installer / Portable):** https://github.com/MateoCasella/simple-pad/releases/latest
@@ -39,7 +39,7 @@ A lightweight, 100% offline technical notepad (`v1.3.0`). It combines the speed 
 Open https://mateocasella.github.io/simple-pad/ directly in your browser (you can install it as a desktop app from your browser's menu: *Install page as app*).
 
 ### 2. Windows Installer & Portable (`.exe`)
-Download `Simple-Pad-1.3.0-Setup-x64.exe` or the portable `.exe` from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically tested and built with GitHub Actions).
+Download `Simple-Pad-1.3.1-Setup-x64.exe` or the portable `.exe` from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically tested and built with GitHub Actions).
 
 ### 3. Run, Test, or Build from Source (`npm`)
 Requires [Node.js](https://nodejs.org/) installed:
@@ -55,7 +55,7 @@ npm test           # Run the 13 automated Electron test suites
 To build the Windows installer or portable `.exe` locally on Windows x64 (requires .NET Framework 4.5+ compiler for `npm run build`):
 
 ```bash
-npm run build           # Outputs dist/Simple-Pad-1.3.0-Setup-x64.exe
+npm run build           # Outputs dist/Simple-Pad-1.3.1-Setup-x64.exe
 npm run build:portable  # Outputs portable .exe via electron-builder
 ```
 
