@@ -370,13 +370,11 @@
     }
 
     function copyScienceCommand(cmdStr, btnEl) {
-      navigator.clipboard.writeText(cmdStr).then(() => {
-        if (btnEl) {
-          const orig = btnEl.innerHTML;
-          btnEl.innerHTML = '<span class="text-[10px] font-bold">✓</span>';
-          setTimeout(() => { btnEl.innerHTML = orig; }, 900);
-        }
-        showToast('Comando copiado: ' + cmdStr);
+      Promise.resolve(writeTextToSystemClipboard(cmdStr)).then(() => {
+        flashCopyButton(btnEl, '<span class="text-[10px] font-bold">✓</span>', 900);
+        showToast(t('Comando copiado: ', 'Command copied: ') + cmdStr);
+      }, () => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
       });
     }
 
@@ -438,41 +436,86 @@
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
-        saveTabsToStorage();
+        if (typeof scheduleSaveTabsToStorage === 'function') scheduleSaveTabsToStorage();
+        else saveTabsToStorage();
       }
+    }
+
+    function readBalancedGroup(source, start, open = '{', close = '}') {
+      if (source[start] !== open) return null;
+      let depth = 1;
+      for (let i = start + 1; i < source.length; i++) {
+        if (source[i] === open) depth++;
+        else if (source[i] === close && --depth === 0) {
+          return { text: source.slice(start + 1, i), end: i + 1 };
+        }
+      }
+      return null;
+    }
+
+    function splitAtDepthZero(str, sep) {
+      const parts = [];
+      let depth = 0, last = 0;
+      for (let i = 0; i < str.length; i++) {
+        if (str[i] === '{') depth++;
+        else if (str[i] === '}') depth = Math.max(0, depth - 1);
+        else if (depth === 0 && str[i] === sep) {
+          parts.push(str.slice(last, i));
+          last = i + 1;
+        }
+      }
+      parts.push(str.slice(last));
+      return parts;
+    }
+
+    function replaceBalancedCmd(source, cmdRegex, argCount, buildFn) {
+      let current = source;
+      for (let pass = 0; pass < 12; pass++) {
+        let out = '', consumed = 0, changed = false;
+        cmdRegex.lastIndex = 0;
+        for (const match of current.matchAll(cmdRegex)) {
+          if (match.index < consumed) continue;
+          let pos = match.index + match[0].length;
+          const args = [];
+          let valid = true;
+          for (let a = 0; a < argCount; a++) {
+            const g = readBalancedGroup(current, pos, '{', '}');
+            if (!g) { valid = false; break; }
+            args.push(g.text);
+            pos = g.end;
+          }
+          if (!valid) continue;
+          out += current.slice(consumed, match.index) + buildFn(args, match);
+          consumed = pos;
+          changed = true;
+        }
+        if (!changed) break;
+        current = out + current.slice(consumed);
+      }
+      return current;
     }
 
     function formatChemicalFormulaHtml(raw) {
       let c = raw;
       c = c.replace(/&lt;=&gt;/g, ' ⇌ ').replace(/-&gt;/g, ' → ');
-      c = c.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>');
+      c = replaceBalancedCmd(c, /\^(?=\{)/g, 1, ([sup]) => `<sup>${sup}</sup>`);
       c = c.replace(/\^(\d*[+\-])/g, '<sup>$1</sup>');
+      c = replaceBalancedCmd(c, /_(?=\{)/g, 1, ([sub]) => `<sub>${sub}</sub>`);
       c = c.replace(/([A-Za-z\)\]])(\d+)/g, '$1<sub>$2</sub>');
       return `<span class="math-ce">${c}</span>`;
     }
 
     // Match complete groups so a root can contain a fraction, or vice versa.
     function renderFractionsAndRoots(source) {
-      function groupAt(start, open, close) {
-        if (source[start] !== open) return null;
-        let depth = 1;
-        for (let i = start + 1; i < source.length; i++) {
-          if (source[i] === open) depth++;
-          if (source[i] === close && --depth === 0) {
-            return { text: source.slice(start + 1, i), end: i + 1 };
-          }
-        }
-        return null;
-      }
       let out = '', consumed = 0;
       const commands = /\\(frac|sqrt)(?=[{[])/g;
       for (const match of source.matchAll(commands)) {
         if (match.index < consumed) continue;
         let start = match.index + match[0].length;
-        const index = match[1] === 'sqrt' ? groupAt(start, '[', ']') : null;
-        const first = groupAt(index ? index.end : start, '{', '}');
+        const index = match[1] === 'sqrt' ? readBalancedGroup(source, start, '[', ']') : null;
+        const first = readBalancedGroup(source, index ? index.end : start, '{', '}');
         if (!first) continue;
-        const second = match[1] === 'frac' ? groupAt(first.end, '{', '}') : null;
+        const second = match[1] === 'frac' ? readBalancedGroup(source, first.end, '{', '}') : null;
         if (match[1] === 'frac' && !second) continue;
         out += source.slice(consumed, match.index);
         const a = renderFractionsAndRoots(first.text);
@@ -488,6 +531,43 @@
       return out + source.slice(consumed);
     }
 
+    function renderBigOperators(source) {
+      let out = '', consumed = 0;
+      const ops = /\\(sum|prod|int)(?=[_^])/g;
+      for (const match of source.matchAll(ops)) {
+        if (match.index < consumed) continue;
+        let pos = match.index + match[0].length;
+        let sub = null, sup = null;
+        if (source[pos] === '_' && source[pos + 1] === '{') {
+          const g1 = readBalancedGroup(source, pos + 1, '{', '}');
+          if (g1) {
+            sub = g1.text;
+            pos = g1.end;
+            if (source[pos] === '^' && source[pos + 1] === '{') {
+              const g2 = readBalancedGroup(source, pos + 1, '{', '}');
+              if (g2) { sup = g2.text; pos = g2.end; }
+            }
+          }
+        } else if (source[pos] === '^' && source[pos + 1] === '{') {
+          const g1 = readBalancedGroup(source, pos + 1, '{', '}');
+          if (g1) {
+            sup = g1.text;
+            pos = g1.end;
+            if (source[pos] === '_' && source[pos + 1] === '{') {
+              const g2 = readBalancedGroup(source, pos + 1, '{', '}');
+              if (g2) { sub = g2.text; pos = g2.end; }
+            }
+          }
+        }
+        if (sub === null && sup === null) continue;
+        const sym = match[1] === 'sum' ? '∑' : (match[1] === 'prod' ? '∏' : '∫');
+        out += source.slice(consumed, match.index);
+        out += `<span class="math-bigop">${sup !== null ? `<span class="math-bigop-sup">${sup}</span>` : ''}<span class="math-bigop-sym">${sym}</span>${sub !== null ? `<span class="math-bigop-sub">${sub}</span>` : ''}</span>`;
+        consumed = pos;
+      }
+      return out + source.slice(consumed);
+    }
+
     function formatMathExpressionHtml(rawLine, mode = 'math') {
       let s = escapeHtml((rawLine || '').trim());
       if (!s) return '<span class="text-slate-400 text-xs font-mono">Escribí una ecuación o desarrollo...</span>';
@@ -499,35 +579,9 @@
         s = s.slice(0, commentIdx).trim();
       }
 
-      // Chemical formulas: \ce{...}
-      s = s.replace(/\\ce\{([^{}]+)\}/g, (_, body) => formatChemicalFormulaHtml(body));
-
-      // Isotopes / nuclides: \iso{A}{Z}{X}
-      s = s.replace(/\\iso\{([^{}]+)\}\{([^{}]+)\}\{([^{}]+)\}/g,
-        '<span class="math-iso"><span class="math-iso-nums"><span>$1</span><span>$2</span></span><span>$3</span></span>'
-      );
-
-      // Stacked reaction arrows: \xrightarrow{top} and \xrightleftharpoons{top}{bot}
-      s = s.replace(/\\xrightleftharpoons\{([^{}]+)\}\{([^{}]+)\}/g,
-        '<span class="math-rxn-arrow"><span class="math-rxn-top">$1</span><span class="math-rxn-sym">⇌</span><span class="math-rxn-bot">$2</span></span>'
-      );
-      s = s.replace(/\\xrightarrow\{([^{}]+)\}/g,
-        '<span class="math-rxn-arrow"><span class="math-rxn-top">$1</span><span class="math-rxn-sym">⟶</span></span>'
-      );
-
-      // Chemical bonds: \bond{-}, \bond{=}, \bond{#}
-      s = s.replace(/\\bond\{([\-=#])\}/g, (_, b) => b === '=' ? '═' : (b === '#' ? '≡' : '—'));
-
-      // Physics accents: \vec{F}, \hat{i}, \bar{v}, \overline{x}, \dot{x}, \ddot{x}
-      s = s.replace(/\\vec\{([^{}]+)\}/g, '<span class="math-vec">$1</span>');
-      s = s.replace(/\\hat\{([^{}]+)\}/g, '<span class="math-hat">$1</span>');
-      s = s.replace(/\\(?:bar|overline)\{([^{}]+)\}/g, '<span class="math-bar">$1</span>');
-      s = s.replace(/\\ddot\{([^{}]+)\}/g, '<span class="math-dot" data-dot="¨">$1</span>');
-      s = s.replace(/\\dot\{([^{}]+)\}/g, '<span class="math-dot" data-dot="·">$1</span>');
-
-      // Matrices: \matrix{a, b; c, d}
-      s = s.replace(/\\matrix\{([^{}]+)\}/g, (_, body) => {
-        const rows = body.split(';').map(r => r.split(',').map(c => c.trim()));
+      // Matrices first at depth 0 so commas/semicolons in inner expressions stay intact.
+      s = replaceBalancedCmd(s, /\\matrix(?=\{)/g, 1, ([body]) => {
+        const rows = splitAtDepthZero(body, ';').map(r => splitAtDepthZero(r, ',').map(c => c.trim()));
         const cols = Math.max(1, ...rows.map(r => r.length));
         const cells = rows.flatMap(r => {
           const padded = [...r];
@@ -537,14 +591,40 @@
         return `<span class="math-matrix"><span class="math-matrix-grid" style="grid-template-columns: repeat(${cols}, auto);">${cells}</span></span>`;
       });
 
+      // Chemical formulas: \ce{...}
+      s = replaceBalancedCmd(s, /\\ce(?=\{)/g, 1, ([body]) => formatChemicalFormulaHtml(body));
+
+      // Isotopes / nuclides: \iso{A}{Z}{X}
+      s = replaceBalancedCmd(s, /\\iso(?=\{)/g, 3, ([a, z, x]) =>
+        `<span class="math-iso"><span class="math-iso-nums"><span>${a}</span><span>${z}</span></span><span>${x}</span></span>`
+      );
+
+      // Stacked reaction arrows: \xrightarrow{top} and \xrightleftharpoons{top}{bot}
+      s = replaceBalancedCmd(s, /\\xrightleftharpoons(?=\{)/g, 2, ([top, bot]) =>
+        `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⇌</span><span class="math-rxn-bot">${bot}</span></span>`
+      );
+      s = replaceBalancedCmd(s, /\\xrightarrow(?=\{)/g, 1, ([top]) =>
+        `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⟶</span></span>`
+      );
+
+      // Chemical bonds: \bond{-}, \bond{=}, \bond{#}
+      s = s.replace(/\\bond\{([\-=#])\}/g, (_, b) => b === '=' ? '═' : (b === '#' ? '≡' : '—'));
+
+      // Physics accents: \vec{F}, \hat{i}, \bar{v}, \overline{x}, \dot{x}, \ddot{x}
+      s = replaceBalancedCmd(s, /\\(vec|hat|bar|overline|ddot|dot)(?=\{)/g, 1, ([body], m) => {
+        const cmd = m[1];
+        if (cmd === 'vec') return `<span class="math-vec">${body}</span>`;
+        if (cmd === 'hat') return `<span class="math-hat">${body}</span>`;
+        if (cmd === 'ddot') return `<span class="math-dot" data-dot="¨">${body}</span>`;
+        if (cmd === 'dot') return `<span class="math-dot" data-dot="·">${body}</span>`;
+        return `<span class="math-bar">${body}</span>`;
+      });
+
       s = renderFractionsAndRoots(s);
 
       // Stacked big operators: \sum_{a}^{b}, \prod_{a}^{b}, \int_{a}^{b}, \lim_{a}
-      s = s.replace(/\\(sum|prod|int)_\{([^{}]+)\}\^\{([^{}]+)\}/g, (_, op, sub, sup) => {
-        const sym = op === 'sum' ? '∑' : (op === 'prod' ? '∏' : '∫');
-        return `<span class="math-bigop"><span class="math-bigop-sup">${sup}</span><span class="math-bigop-sym">${sym}</span><span class="math-bigop-sub">${sub}</span></span>`;
-      });
-      s = s.replace(/\\lim_\{([^{}]+)\}/g, (_, sub) =>
+      s = renderBigOperators(s);
+      s = replaceBalancedCmd(s, /\\lim_(?=\{)/g, 1, ([sub]) =>
         `<span class="math-bigop"><span class="math-lim-sym">lim</span><span class="math-bigop-sub">${sub}</span></span>`
       );
 
@@ -576,10 +656,10 @@
       ];
       symMap.forEach(([rx, rep]) => { s = s.replace(rx, rep); });
 
-      // Superscripts & Subscripts
-      s = s.replace(/\^\{([^{}]+)\}/g, '<sup>$1</sup>');
+      // Superscripts & Subscripts (balanced braces first so nested expressions work)
+      s = replaceBalancedCmd(s, /\^(?=\{)/g, 1, ([sup]) => `<sup>${sup}</sup>`);
       s = s.replace(/\^([+\-]?(?:\d+(?:\.\d+)?|[A-Za-z]))/g, '<sup>$1</sup>');
-      s = s.replace(/_\{([^{}]+)\}/g, '<sub>$1</sub>');
+      s = replaceBalancedCmd(s, /_(?=\{)/g, 1, ([sub]) => `<sub>${sub}</sub>`);
       s = s.replace(/_([A-Za-z0-9]+)/g, '<sub>$1</sub>');
 
       if (annotation) {
@@ -763,7 +843,11 @@
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
-      navigator.clipboard.writeText(st.expr || '').then(() => showToast('Expresión copiada al portapapeles'));
+      Promise.resolve(writeTextToSystemClipboard(st.expr || '')).then(() => {
+        showToast(t('Expresión copiada al portapapeles', 'Expression copied to clipboard'));
+      }, () => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
     }
 
     function removeMathWidget(mathId) {
@@ -774,22 +858,27 @@
       scheduleHistorySnapshot(getActiveTab()?.id, true);
     }
 
-    function mountAllMathWidgetsInEditor() {
-      const editor = getActiveEditor();
-      if (!editor) return;
-      editor.querySelectorAll('.math-widget').forEach(w => mountMathWidget(w));
+    function mountAllMathWidgetsInEditor(targetEditor = getActiveEditor()) {
+      if (!targetEditor) return;
+      targetEditor.querySelectorAll('.math-widget').forEach(w => mountMathWidget(w));
     }
 
     function insertMathWidgetInSheet(initialExpr, mode = 'math') {
       const editor = getActiveEditor();
       if (!editor) return;
-      editor.focus();
+      const liveSel = window.getSelection();
+      if (!liveSel || !liveSel.rangeCount || !editor.contains(liveSel.anchorNode)) {
+        restoreSavedSelection();
+      } else {
+        editor.focus();
+      }
 
       const safeMode = SCIENCE_DISCIPLINES[mode] ? mode : 'math';
+      const disc = SCIENCE_DISCIPLINES[safeMode];
       const mathId = 'math-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       const expr = typeof initialExpr === 'string'
         ? initialExpr
-        : SCIENCE_DISCIPLINES[safeMode].defaultExpr;
+        : disc.defaultExpr;
 
       const widget = document.createElement('div');
       widget.className = 'math-widget';
@@ -818,9 +907,9 @@
       const ta = widget.querySelector('textarea.math-input-layer');
       if (ta) ta.focus();
       handleLiveSheetInput();
-      const t = getActiveTab();
-      if (t) scheduleHistorySnapshot(t.id, true);
-      showToast('Bloque de matemática insertado');
+      const tTab = getActiveTab();
+      if (tTab) scheduleHistorySnapshot(tTab.id, true);
+      showToast(t('Bloque de ' + disc.name.toLowerCase() + ' insertado', disc.nameEn + ' block inserted'));
     }
 
     function insertCodeWidgetWithLang(lang) {

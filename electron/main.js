@@ -97,6 +97,7 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => {
+    rendererOpenReady = false;
     mainWindow = null;
   });
 
@@ -176,8 +177,9 @@ ipcMain.on('window:close', () => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
 });
 
-ipcMain.handle('dialog:openFile', async () => {
-  const res = await dialog.showOpenDialog({
+ipcMain.handle('dialog:openFile', async (event) => {
+  const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+  const openOpts = {
     title: 'Open file in Simple Pad',
     properties: ['openFile'],
     filters: [
@@ -186,14 +188,17 @@ ipcMain.handle('dialog:openFile', async () => {
       { name: 'Plain text (.txt)', extensions: ['txt'] },
       { name: 'All files', extensions: ['*'] }
     ]
-  });
+  };
+  const res = (parent && !parent.isDestroyed())
+    ? await dialog.showOpenDialog(parent, openOpts)
+    : await dialog.showOpenDialog(openOpts);
   if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
     return { canceled: true };
   }
   return readNoteFile(res.filePaths[0]);
 });
 
-ipcMain.handle('dialog:saveFile', async (_event, { filePath, defaultName, content, ext }) => {
+ipcMain.handle('dialog:saveFile', async (event, { filePath, defaultName, content, ext }) => {
   let targetPath = filePath || '';
   if (!targetPath) {
     const extLower = (ext || 'md').toLowerCase();
@@ -204,11 +209,15 @@ ipcMain.handle('dialog:saveFile', async (_event, { filePath, defaultName, conten
       htm: { name: 'HTML document (.htm, .html)', extensions: ['htm', 'html'] },
       json: { name: 'JSON document (.json)', extensions: ['json'] }
     };
-    const res = await dialog.showSaveDialog({
+    const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    const saveOpts = {
       title: 'Save in Simple Pad',
       defaultPath: defaultName || `note.${extLower}`,
       filters: [filterMap[extLower] || filterMap.md, { name: 'All files', extensions: ['*'] }]
-    });
+    };
+    const res = (parent && !parent.isDestroyed())
+      ? await dialog.showSaveDialog(parent, saveOpts)
+      : await dialog.showSaveDialog(saveOpts);
     if (res.canceled || !res.filePath) {
       return { canceled: true };
     }
@@ -223,15 +232,64 @@ ipcMain.handle('dialog:saveFile', async (_event, { filePath, defaultName, conten
   };
 });
 
+const fsSync = require('fs');
+const SUPPORTED_OPEN_EXTS = new Set(['.md', '.txt', '.html', '.htm', '.json']);
+let rendererOpenReady = false;
+const pendingOpenFiles = [];
+
+function extractFileArgs(argv, cwd = process.cwd()) {
+  const startIdx = 1;
+  const appDir = path.resolve(__dirname, '..');
+  const results = [];
+  for (let i = startIdx; i < (argv || []).length; i++) {
+    const raw = argv[i];
+    if (!raw || raw.startsWith('-')) continue;
+    const resolved = path.resolve(cwd || process.cwd(), raw);
+    if (resolved === appDir) continue;
+    if (!SUPPORTED_OPEN_EXTS.has(path.extname(resolved).toLowerCase())) continue;
+    try {
+      if (fsSync.existsSync(resolved) && fsSync.statSync(resolved).isFile()) {
+        results.push(resolved);
+      }
+    } catch (_) {}
+  }
+  return results;
+}
+
+async function flushPendingOpenFiles() {
+  if (!rendererOpenReady || !mainWindow || mainWindow.isDestroyed()) return;
+  while (pendingOpenFiles.length > 0 && rendererOpenReady && mainWindow && !mainWindow.isDestroyed()) {
+    const filePath = pendingOpenFiles.shift();
+    const res = await readNoteFile(filePath);
+    if (mainWindow && !mainWindow.isDestroyed() && rendererOpenReady) {
+      mainWindow.webContents.send('file:open', res);
+    }
+  }
+}
+
+pendingOpenFiles.push(...extractFileArgs(process.argv));
+
+ipcMain.on('file:openReady', event => {
+  if (event.sender === mainWindow?.webContents) {
+    rendererOpenReady = true;
+    flushPendingOpenFiles();
+  }
+});
+
 // Two independent Electron processes cannot safely share the same notes database.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
+  app.on('second-instance', (_event, commandLine, workingDirectory) => {
+    pendingOpenFiles.push(...extractFileArgs(commandLine, workingDirectory));
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      flushPendingOpenFiles();
+    } else if (app.isReady()) {
+      createWindow();
+    }
   });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
@@ -243,6 +301,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.on('window-all-closed', () => {
+  rendererOpenReady = false;
   mainWindow = null;
   if (process.platform !== 'darwin') app.quit();
 });

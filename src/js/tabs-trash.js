@@ -56,8 +56,9 @@
 
       const statusLeft = document.getElementById('trashStatusLeft');
       if (statusLeft) {
-        const base = `${filteredCount} elemento${filteredCount === 1 ? '' : 's'}`;
-        statusLeft.textContent = hasSel ? `${base}  |  1 elemento seleccionado` : base;
+        const unit = t(filteredCount === 1 ? 'elemento' : 'elementos', filteredCount === 1 ? 'item' : 'items');
+        const base = `${filteredCount} ${unit}`;
+        statusLeft.textContent = hasSel ? `${base}  |  ${t('1 elemento seleccionado', '1 item selected')}` : base;
       }
     }
 
@@ -80,7 +81,7 @@
 
       if (items.length === 0) {
         container.innerHTML = `<div class="h-full flex items-center justify-center text-slate-400 dark:text-zinc-500 text-xs select-none">${
-          allItems.length === 0 ? 'Esta carpeta está vacía.' : 'No se encontraron elementos.'
+          allItems.length === 0 ? t('Esta carpeta está vacía.', 'Recycle Bin is empty.') : t('No se encontraron elementos.', 'No items found.')
         }</div>`;
         return;
       }
@@ -89,13 +90,14 @@
       const rowsHtml = items.map(item => {
         const elapsedMs = Math.max(0, now - (item.deletedAt || now));
         const remainingDays = Math.max(1, Math.ceil((TRASH_RETENTION_MS - elapsedMs) / (24 * 60 * 60 * 1000)));
+        const dayWord = t(remainingDays === 1 ? 'día' : 'días', remainingDays === 1 ? 'day' : 'days');
         const isSel = selectedTrashId === item.id;
         return `
           <tr
             data-trash-id="${item.id}"
             onclick="selectTrashItem('${item.id}')"
             ondblclick="restoreTabFromTrash('${item.id}')"
-            title="Clic para seleccionar · Doble clic para restaurar"
+            title="${t('Clic para seleccionar · Doble clic para restaurar', 'Click to select · Double-click to restore')}"
             class="trash-row cursor-default border-b border-slate-100 dark:border-zinc-800/60 transition ${
               isSel
                 ? 'bg-sky-100/80 dark:bg-sky-900/40 text-slate-900 dark:text-white'
@@ -109,7 +111,7 @@
               </div>
             </td>
             <td class="py-1.5 px-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">${formatTrashDate(item.deletedAt)}</td>
-            <td class="py-1.5 px-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">${remainingDays} día${remainingDays === 1 ? '' : 's'}</td>
+            <td class="py-1.5 px-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">${remainingDays} ${dayWord}</td>
             <td class="py-1.5 pl-2 pr-3 text-[11px] text-slate-500 dark:text-zinc-400 text-right whitespace-nowrap">${formatTrashSize(item.html)}</td>
           </tr>
         `;
@@ -119,10 +121,10 @@
         <table class="w-full border-collapse text-left select-none">
           <thead class="sticky top-0 bg-white dark:bg-[#1e1e22] border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-zinc-400 font-normal">
             <tr>
-              <th class="py-1.5 pl-3 pr-2 font-normal">Nombre</th>
-              <th class="py-1.5 px-2 font-normal w-36">Fecha de eliminación</th>
-              <th class="py-1.5 px-2 font-normal w-24">Vence en</th>
-              <th class="py-1.5 pl-2 pr-3 font-normal text-right w-20">Tamaño</th>
+              <th class="py-1.5 pl-3 pr-2 font-normal">${t('Nombre', 'Name')}</th>
+              <th class="py-1.5 px-2 font-normal w-36">${t('Fecha de eliminación', 'Date deleted')}</th>
+              <th class="py-1.5 px-2 font-normal w-24">${t('Vence en', 'Expires in')}</th>
+              <th class="py-1.5 pl-2 pr-3 font-normal text-right w-20">${t('Tamaño', 'Size')}</th>
             </tr>
           </thead>
           <tbody>${rowsHtml}</tbody>
@@ -247,7 +249,7 @@
 
         const closeBtn = document.createElement('button');
         closeBtn.className = 'p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none';
-        closeBtn.title = 'Enviar a Papelera (15 días)';
+        closeBtn.title = t('Enviar a Papelera (15 días)', 'Send to Recycle Bin (15 days)');
         closeBtn.textContent = '✕';
         closeBtn.onclick = (ev) => {
           ev.stopPropagation();
@@ -396,6 +398,7 @@
             const origExtMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
             const hasExt = /\.[a-z0-9]+$/i.test(val);
             tab.title = (!hasExt && origExtMatch) ? (val + origExtMatch[1]) : val;
+            syncMentionChipsForTab(tab.id, tab.title);
             saveTabsToStorage();
             if (typeof showToast === 'function') {
               showToast(typeof t === 'function' ? t(`Renombrado a ${tab.title}`, `Renamed to ${tab.title}`) : `Renombrado a ${tab.title}`);
@@ -430,6 +433,32 @@
       }
     }
 
+    function syncMentionChipsForTab(tabId, newTitle) {
+      if (!tabId || !newTitle) return;
+      const chipText = '@' + newTitle;
+      const chipTitle = (typeof t === 'function' ? t('Ir a ', 'Go to ') : 'Ir a ') + newTitle;
+      const updateChipsIn = (root) => {
+        let changed = false;
+        root.querySelectorAll('.tab-mention-chip').forEach(chip => {
+          if (chip.getAttribute('data-target-tab-id') !== tabId) return;
+          if (chip.textContent !== chipText) { chip.textContent = chipText; changed = true; }
+          if (chip.title !== chipTitle) { chip.title = chipTitle; changed = true; }
+        });
+        return changed;
+      };
+      for (const ed of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
+        updateChipsIn(ed);
+      }
+      const tmpl = document.createElement('template');
+      for (const list of [appState.tabs || [], appState.trash || []]) {
+        for (const item of list) {
+          if (!item || typeof item.html !== 'string' || !item.html.includes(tabId)) continue;
+          tmpl.innerHTML = item.html;
+          if (updateChipsIn(tmpl.content)) item.html = tmpl.innerHTML;
+        }
+      }
+    }
+
     function openRenameTabModal(tabId) {
       startInlineTabRename(tabId);
       return;
@@ -455,9 +484,11 @@
       const tab = appState.tabs.find(t => t.id === targetId) || getActiveTab();
       if (tab) {
         tab.title = val;
+        syncMentionChipsForTab(tab.id, tab.title);
         saveTabsToStorage();
         renderTabsStrip();
-        showToast('Pestaña renombrada');
+        renderSplitPane(false);
+        showToast(t('Pestaña renombrada', 'Tab renamed'));
       }
       closeRenameTabModal();
     }

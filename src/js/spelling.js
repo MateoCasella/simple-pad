@@ -41,16 +41,43 @@
       'grafico', 'modulo', 'numero', 'paginas', 'pagina', 'ultimo', 'tenia']);
     const englishCorrections = new Set(['teh', 'recieve', 'seperate', 'definately', 'writting']);
 
+    function isSpellingProseNode(node, editor) {
+      if (!node || !editor || !editor.contains(node)) return false;
+      const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      if (!el || el.closest('a, pre, code, .code-widget, .math-widget')) return false;
+      const editableHost = el.closest('[contenteditable]');
+      if (editableHost) {
+        if (editableHost.getAttribute('contenteditable') === 'true') return true;
+        return Boolean(el.closest('.diagram-shape-text'));
+      }
+      return true;
+    }
+
+    function syncSpellEditedHostState(node) {
+      const el = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      const tbl = el?.closest?.('.table-widget');
+      if (tbl && typeof saveTableStateFromDOM === 'function') {
+        saveTableStateFromDOM(tbl);
+        return;
+      }
+      const diagText = el?.closest?.('.diagram-shape-text');
+      if (diagText && typeof persistShapeTextIfActive === 'function') {
+        persistShapeTextIfActive();
+      }
+    }
+
     function runAutocorrectOnWordBoundary(event) {
       if (appState.spellingMode !== 'correct' || event.isComposing || cmdPaletteState.open) return;
       if (event.inputType !== 'insertText' || !/^\s$/u.test(event.data || '')) return;
       const editor = getActiveEditor();
-      if (event.target !== editor) return;
+      if (!editor) return;
+      const validTarget = event.target === editor ||
+        (event.target?.matches?.('td[contenteditable], th[contenteditable], .diagram-shape-text') && editor.contains(event.target));
+      if (!validTarget) return;
       const sel = window.getSelection();
       if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
       const node = sel.anchorNode;
-      if (!node || node.nodeType !== Node.TEXT_NODE || !editor.contains(node)) return;
-      if (node.parentElement.closest('a, pre, code, [contenteditable="false"], .code-widget, .math-widget')) return;
+      if (!node || node.nodeType !== Node.TEXT_NODE || !isSpellingProseNode(node, editor)) return;
 
       // A trailing space confirms the token is complete (including filenames and URLs).
       const position = sel.anchorOffset;
@@ -71,6 +98,7 @@
       recordHistorySnapshotNow(tab.id, editor.innerHTML);
       node.replaceData(start, rawWord.length, fixed);
       sel.collapse(node, position + fixed.length - rawWord.length);
+      syncSpellEditedHostState(node);
       recordHistorySnapshotNow(tab.id, editor.innerHTML);
     }
 
@@ -87,9 +115,10 @@
       return word.length <= 80 && /^\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*$/u.test(word) ? word : '';
     }
 
-    function suggestedSpelling(word) {
+    function suggestedSpelling(word, { allowAllCaps = false } = {}) {
       const low = word.toLowerCase();
-      if (word !== low && word !== low[0]?.toUpperCase() + low.slice(1)) return '';
+      const isAllCaps = word.length > 1 && word === word.toUpperCase() && word !== word.toLowerCase();
+      if (word !== low && word !== low[0]?.toUpperCase() + low.slice(1) && !(allowAllCaps && isAllCaps)) return '';
       if (!Object.hasOwn(AUTOCORRECT_DICT, low) || ambiguousSpanishWords.has(low)) return '';
       if (appState.lang === 'en' && !englishCorrections.has(low)) return '';
       if (appState.personalDictionary?.includes(low)) return '';
@@ -161,12 +190,19 @@
     }
 
     let previousNativeSpelling = '';
+    function shouldUseNativeSpellcheck() {
+      return appState.spellingMode !== 'off' && (!!window.simplePadDesktop?.isDesktop || !window.CSS?.highlights);
+    }
+
     function refreshSpellingPreferences() {
-      const enabled = appState.spellingMode !== 'off';
+      const useBrowser = shouldUseNativeSpellcheck();
       for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
         // Browser dictionaries cannot accept app-local exclusions. The offline checker
         // owns browser markings, while desktop also supports the system dictionaries.
-        editor.spellcheck = enabled && (!!window.simplePadDesktop?.isDesktop || !window.CSS?.highlights);
+        editor.spellcheck = useBrowser;
+        editor.querySelectorAll('th[contenteditable], td[contenteditable], .diagram-shape-text[contenteditable]').forEach(cell => {
+          cell.spellcheck = useBrowser;
+        });
       }
       const config = { language: appState.lang, mode: appState.spellingMode, words: appState.personalDictionary || [] };
       const signature = JSON.stringify(config);
@@ -192,8 +228,7 @@
       let fence = null;
       for (const line of collectSearchLines(editor)) {
         // Mounted widgets have their own editors; their text cannot open or close a Markdown fence.
-        if (!line.segments.some(part => editor.contains(part.node) &&
-            !part.node.parentElement?.closest('pre,code,[contenteditable="false"]'))) continue;
+        if (!line.segments.some(part => isSpellingProseNode(part.node, editor))) continue;
         const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/u.exec(line.text);
         if (fence) {
           if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = null;
@@ -224,8 +259,7 @@
           let lastIndex = segmentIndex;
           while (lastIndex < line.segments.length && line.segments[lastIndex].end < end) lastIndex++;
           const last = line.segments[lastIndex];
-          if (!first || !last || !editor.contains(first.node) ||
-              first.node.parentElement?.closest('a,pre,code,[contenteditable="false"]')) continue;
+          if (!first || !last || !isSpellingProseNode(first.node, editor)) continue;
           if (visit(word, first, last, start, end)) return;
         }
       }
@@ -248,7 +282,7 @@
         for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
           if (!editor.getClientRects().length) continue;
           spellingTokens(editor, (word, first, last, start, end) => {
-            if (suggestedSpelling(word)) highlight.add(spellingRange(first,last,start,end));
+            if (suggestedSpelling(word, { allowAllCaps: true })) highlight.add(spellingRange(first,last,start,end));
           });
         }
         CSS.highlights.set('note-spelling', highlight);
@@ -272,7 +306,7 @@
         if (!r.isPointInRange(node,offset)) return;
         // caretPositionFromPoint also returns an end-of-line caret in empty margins.
         if (![...r.getClientRects()].some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
-        context.word = word; context.suggestion = suggestedSpelling(word);
+        context.word = word; context.suggestion = suggestedSpelling(word, { allowAllCaps: true });
         contextSpelling = {editor, range:r, word};
         return true;
       });
@@ -286,10 +320,12 @@
       if (action === 'add') { addPersonalWord(word); return; }
       if (action !== 'replace' || typeof replacement !== 'string' || replacement.length > 100) return;
       selectEditingPane(editor.id === 'splitSheetEditor');
-      editor.focus();
+      const hostEl = (range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer)?.closest('[contenteditable="true"]') || editor;
+      hostEl.focus();
       getSelection().removeAllRanges(); getSelection().addRange(range);
       flushPendingHistory();
       document.execCommand('insertText', false, replacement);
+      syncSpellEditedHostState(hostEl);
       handleLiveSheetInput(true);
     }
 

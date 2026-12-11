@@ -275,4 +275,34 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
   assert.equal(wideBoard.undoneW, 120, 'Cambiar tamaño de figura debe registrarse en el historial');
   assert.ok(wideBoard.draggedX >= 900, 'Mover una figura fuera del ancho visible no debe encerrarla a la izquierda');
   assert.ok(wideBoard.exportSvgWidth >= 1020, 'La exportación HTML debe cubrir figuras más allá de canvasW');
+
+  const splitMarkers = await run(() => {
+    createNewTab();
+    insertDiagramInSheet();
+    const sharedId = getActiveTab().id;
+    toggleSplitView(true);
+    selectSplitTab(sharedId);
+    const leftIds = Array.from(document.getElementById('liveSheetEditor').querySelectorAll('svg marker[id]')).map(m => m.id);
+    const rightIds = Array.from(document.getElementById('splitSheetEditor').querySelectorAll('svg marker[id]')).map(m => m.id);
+    toggleSplitView(false);
+    return { leftIds, rightIds };
+  });
+  assert.ok(splitMarkers.leftIds.some(id => id.endsWith('-l')));
+  assert.ok(splitMarkers.rightIds.some(id => id.endsWith('-s')));
+  assert.equal(splitMarkers.leftIds.some(id => splitMarkers.rightIds.includes(id)), false);
+
+  const headerGuard = await run(() => {
+    createNewTab();
+    insertTableInSheet();
+    const tbl = getActiveEditor().querySelector('.table-widget');
+    const th = tbl.querySelector('th[contenteditable]');
+    th.focus();
+    const rowsBefore = tbl.querySelectorAll('tbody tr').length;
+    th.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true }));
+    const rowsAfter = tbl.querySelectorAll('tbody tr').length;
+    const toast = document.getElementById('notepadToastText').textContent;
+    return { rowsBefore, rowsAfter, toast };
+  });
+  assert.equal(headerGuard.rowsAfter, headerGuard.rowsBefore);
+  assert.match(headerGuard.toast, /encabezado|header/i);
 };

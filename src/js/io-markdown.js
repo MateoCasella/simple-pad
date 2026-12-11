@@ -173,13 +173,25 @@
           .replace(/~~([^~]+)~~/g, '<s>$1</s>')
           .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<i>$1</i>');
       }
-      const token = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^)\s]+)\)/gi;
+      const token = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:|simplepad:tab\/)[^)\s]+)\)/gi;
       let html = '', end = 0;
       for (const match of text.matchAll(token)) {
         html += format(text.slice(end, match.index));
         if (match[1]) {
           const literal = /^ .* $/.test(match[2]) && match[2].trim() ? match[2].slice(1, -1) : match[2];
           html += '<code>' + escapeHtml(literal) + '</code>';
+        } else if (/^simplepad:tab\/([\w.:-]+)$/i.test(match[4])) {
+          const targetId = match[4].slice('simplepad:tab/'.length);
+          const tabMatch = (typeof appState !== 'undefined' && appState.tabs) ? appState.tabs.find(tab => tab.id === targetId) : null;
+          const title = (tabMatch?.title) || match[3].replace(/^@/, '').trim() || 'nota';
+          const chip = document.createElement('span');
+          chip.className = 'tab-mention-chip';
+          chip.setAttribute('contenteditable', 'false');
+          chip.setAttribute('data-target-tab-id', targetId);
+          chip.setAttribute('onclick', `openMentionedTab('${targetId}')`);
+          chip.title = (typeof t === 'function' ? t('Ir a ', 'Go to ') : 'Ir a ') + title;
+          chip.textContent = '@' + title;
+          html += chip.outerHTML;
         } else {
           const anchor = document.createElement('a');
           anchor.setAttribute('href', match[4]);
@@ -259,10 +271,12 @@
         '" data-state="' + escapeAttrJson(state) + '"></div>';
     }
 
-    function readMarkdownList(lines, start) {
+    function readMarkdownList(lines, start, rootStyle = null) {
       const wrapper = document.createElement('div');
       const levels = [];
       let i = start;
+      const ulStyles = ['disc', 'circle', 'square', 'dash'];
+      const olStyles = ['decimal', 'alpha', 'roman'];
       while (i < lines.length) {
         const match = lines[i].match(/^([ \t]*)([-+*]|\d+\.)\s+(.*)$/);
         if (!match) break;
@@ -272,7 +286,12 @@
         if (levels.at(-1)?.indent === indent && levels.at(-1).list.localName !== tag) levels.pop();
         if (!levels.length || levels.at(-1).indent !== indent) {
           const list = document.createElement(tag);
-          list.className = tag === 'ol' ? 'list-decimal pl-6 my-1' : 'list-disc pl-6 my-1';
+          const isRoot = !levels.length;
+          if (isRoot && rootStyle && (tag === 'ol' ? olStyles.includes(rootStyle) : ulStyles.includes(rootStyle))) {
+            list.className = `list-${rootStyle}-style pl-6 my-1`;
+          } else {
+            list.className = tag === 'ol' ? 'list-decimal pl-6 my-1' : 'list-disc pl-6 my-1';
+          }
           if (tag === 'ol' && parseInt(match[2], 10) !== 1) list.start = parseInt(match[2], 10);
           (levels.at(-1)?.list.lastElementChild || wrapper).append(list);
           levels.push({indent, list});
@@ -291,6 +310,7 @@
       let i = 0;
       const widgetSeed = crypto.randomUUID();
       let scienceMeta = null;
+      let listStyleMeta = null;
       // One blank line separates blocks; every additional one is an empty line of the note.
       let blankRun = 0;
 
@@ -311,6 +331,12 @@
         const science = trimmed.match(/^<!-- simple-pad science=(math|physics|chemistry)( preview)? -->$/);
         if (science && lines[i + 1]?.trim().startsWith('$$')) {
           scienceMeta = {mode:science[1], previewOnly:Boolean(science[2])};
+          i++;
+          continue;
+        }
+        const listMeta = trimmed.match(/^<!-- simple-pad list=(disc|circle|square|dash|decimal|alpha|roman) -->$/);
+        if (listMeta && /^\s*(?:[-+*]|\d+\.)\s+/.test(lines[i + 1] || '')) {
+          listStyleMeta = listMeta[1];
           i++;
           continue;
         }
@@ -385,7 +411,8 @@
         }
 
         if (/^(?:[-+*]|\d+\.)\s+/.test(trimmed)) {
-          const list = readMarkdownList(lines, i);
+          const list = readMarkdownList(lines, i, listStyleMeta);
+          listStyleMeta = null;
           out.push(list.html);
           i = list.next;
           continue;
@@ -458,6 +485,12 @@
         if (tag === 'em' || tag === 'i') return inner.trim() ? `*${inner}*` : inner;
         if (tag === 's' || tag === 'strike' || tag === 'del') return inner.trim() ? `~~${inner}~~` : inner;
         if (tag === 'u') return inner.trim() ? '<u>' + inner + '</u>' : inner;
+        if (node.classList.contains('tab-mention-chip')) {
+          const targetId = node.getAttribute('data-target-tab-id') || '';
+          const label = inner.replace(/^@/, '').trim() || 'nota';
+          if (/^[\w.:-]+$/.test(targetId)) return `[@${label}](simplepad:tab/${targetId})`;
+          return `@${label}`;
+        }
         if (tag === 'a' && /^(https?:\/\/|mailto:)/i.test(node.getAttribute('href') || '')) {
           return '[' + inner + '](' + node.getAttribute('href') + ')';
         }
@@ -607,7 +640,11 @@
         const tag = node.tagName.toLowerCase();
         if (tag === 'ul' || tag === 'ol') {
           const items = listLines(node);
-          if (items.length) blocks.push(items.join('\n'));
+          if (items.length) {
+            const customStyle = ['circle', 'square', 'dash', 'alpha', 'roman'].find(s => node.classList.contains(`list-${s}-style`));
+            const prefix = customStyle ? `<!-- simple-pad list=${customStyle} -->\n` : '';
+            blocks.push(prefix + items.join('\n'));
+          }
           return;
         }
         if (node.querySelector('div, p, ul, ol, pre, h1, h2, h3, section, article, blockquote')) {
@@ -901,17 +938,20 @@
     }
 
     function copyActiveTabForAI(btnEl) {
+      persistShapeTextIfActive();
       const tab = getActiveTab();
       if (!tab) return;
+      const editor = getActiveEditor();
+      if (editor) tab.html = editor.innerHTML;
       const md = convertTabHtmlToMarkdown(tab.html || '', tab.title || 'nota.txt');
-      writeTextToSystemClipboard(md);
+      Promise.resolve(writeTextToSystemClipboard(md)).catch(() => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
       const tokCount = estimateTokenCount(md);
-      if (btnEl) {
-        const origHtml = btnEl.innerHTML;
-        btnEl.innerHTML = `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Copiado (~${tokCount.toLocaleString('es-AR')} tokens)</span>`;
-        setTimeout(() => {
-          if (document.body.contains(btnEl)) btnEl.innerHTML = origHtml;
-        }, 1600);
-      }
+      flashCopyButton(
+        btnEl,
+        `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Copiado (~${tokCount.toLocaleString('es-AR')} tokens)</span>`,
+        1600
+      );
       showToast(`Copiado en Markdown listo para IA (~${tokCount} tokens)`);
     }

@@ -26,12 +26,14 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
-    #liveSheetEditor:empty:before {
+    #liveSheetEditor:empty:before,
+    #splitSheetEditor:empty:before {
       content: attr(data-placeholder);
       color: #94a3b8;
       pointer-events: none;
     }
-    .dark #liveSheetEditor:empty:before {
+    .dark #liveSheetEditor:empty:before,
+    .dark #splitSheetEditor:empty:before {
       color: #52525b;
     }
 

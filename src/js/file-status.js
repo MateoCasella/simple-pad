@@ -175,7 +175,10 @@ function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey, html) {
     if (tab.diskCheckpoint?.savedAt > checkpoint.savedAt && filePathKey(tab.filePath) === pathKey) continue;
     if (source) {
       tab.filePath = path;
-      if (newTitle) tab.title = newTitle;
+      if (newTitle && tab.title !== newTitle) {
+        tab.title = newTitle;
+        if (typeof syncMentionChipsForTab === 'function') syncMentionChipsForTab(tab.id, newTitle);
+      }
       delete tab.diskConflict;
     } else if (typeof html === 'string') {
       // Another tab or window wrote this file: unedited copies follow it, edited ones must not overwrite it silently.
