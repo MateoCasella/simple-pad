@@ -40,6 +40,17 @@
       return { canvasW: 660, canvasH: 300, shapes: [], connectors: [] };
     }
 
+    // Shapes can sit beyond the stored board width (narrow windows, older notes); exports must include them.
+    function diagramContentSize(stateObj) {
+      let w = Number(stateObj?.canvasW) || 660, h = Number(stateObj?.canvasH) || 300;
+      for (const shape of stateObj?.shapes || []) {
+        const dim = getShapeDimensions(shape);
+        w = Math.max(w, (Number(shape.x) || 0) + dim.w + 12);
+        h = Math.max(h, (Number(shape.y) || 0) + dim.h + 12);
+      }
+      return {w: Math.round(w), h: Math.round(h)};
+    }
+
     function saveDiagramState(widget, stateObj) {
       widget.setAttribute('data-state', JSON.stringify(stateObj));
       const editor = getActiveEditor();
@@ -211,6 +222,7 @@
       stateObj.canvasH = Math.round(Math.min(1800, Math.max(160, currentH + deltaH)));
       saveDiagramState(widget, stateObj);
       mountDiagramWidget(widget);
+      { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
     }
 
     function resizeSelectedShapeInDiagram(diagId, delta) {
@@ -229,6 +241,7 @@
       sh.h = Math.round(Math.min(500, Math.max(44, dim.h + delta)));
       saveDiagramState(widget, stateObj);
       mountDiagramWidget(widget);
+      { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
     }
 
     function formatDiagramPlainText(stateObj) {
@@ -759,7 +772,7 @@
 
     function handleDiagramCanvasMouseDown(ev, diagId) {
       if (ev.button === 2) return;
-      if (ev.target.closest('.diagram-shape') || ev.target.closest('.diagram-connector-group') || ev.target.closest('.diagram-board-resizer')) return;
+      if (ev.target.closest('.diagram-shape') || ev.target.closest('.diagram-connector-group') || ev.target.closest('.diagram-board-resizer, .diagram-board-resizer-bottom, .diagram-board-resizer-right')) return;
       ev.stopPropagation();
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
@@ -876,8 +889,8 @@
 
       if (activeDrag.mode === 'move-shape') {
         const dim = getShapeDimensions(activeDrag.shape);
-        const maxX = Math.max(10, activeDrag.canvasRect.width - dim.w - 6);
-        const maxY = Math.max(10, activeDrag.canvasRect.height - dim.h - 6);
+        const maxX = Math.max(10, activeDrag.canvasRect.width - dim.w - 6, activeDrag.origX);
+        const maxY = Math.max(10, activeDrag.canvasRect.height - dim.h - 6, activeDrag.origY);
 
         activeDrag.shape.x = Math.round(Math.min(maxX, Math.max(6, activeDrag.origX + dx)));
         activeDrag.shape.y = Math.round(Math.min(maxY, Math.max(6, activeDrag.origY + dy)));

@@ -145,7 +145,7 @@
         !appState.tabs.some(tab => tab.id === item.tabId) ? item.tabId : 'tab-' + crypto.randomUUID();
       return {
         id, title: item.title || 'Restaurado.txt', html: item.html || '<div><br></div>',
-        filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint,
+        filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint, diskConflict: item.diskConflict,
         versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined)
       };
     }
@@ -241,7 +241,7 @@
         };
 
         const titleSpan = document.createElement('span');
-        titleSpan.className = 'truncate select-none';
+        titleSpan.className = 'tab-title truncate select-none';
         titleSpan.textContent = tab.title || 'Sin título.txt';
         tabEl.appendChild(titleSpan);
 
@@ -334,6 +334,7 @@
         versionKey: targetTab.versionKey,
         filePath: targetTab.filePath || null,
         diskCheckpoint: targetTab.diskCheckpoint,
+        diskConflict: targetTab.diskConflict,
         title: targetTab.title || 'Sin título.txt',
         html: targetTab.html || '',
         deletedAt: Date.now()
@@ -375,7 +376,7 @@
       if (!tabEl) return;
       if (tabEl.querySelector('.inline-tab-rename-input')) return;
 
-      const titleSpan = tabEl.querySelector('span');
+      const titleSpan = tabEl.querySelector('span.tab-title') || tabEl.querySelector('span:not(.file-change-dot)');
       if (!titleSpan) return;
 
       const origTitle = tab.title || 'Sin título.txt';

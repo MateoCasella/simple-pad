@@ -114,4 +114,40 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   // Include the interval in which version 1.2.1 scheduled an external font request.
   await run(() => new Promise(resolve => setTimeout(resolve, 350)));
   assert.deepEqual(external, [], 'La interfaz debe terminar de cargar usando solo recursos locales');
+
+  const inlineAndSplitDropdown = await run(async () => {
+    await processOpenedFileContent('enlace.txt', 'Original', 'C:\\QA\\enlace.txt');
+    const ed = getActiveEditor();
+    ed.textContent = 'Modificado';
+    ed.dispatchEvent(new Event('input', { bubbles: true }));
+    refreshFileIndicators();
+    const tabId = getActiveTab().id;
+    startInlineTabRename(tabId);
+    const input = document.querySelector(`#tabsStrip [data-tab-id="${tabId}"] .inline-tab-rename-input`);
+    const dotKeptDuringEdit = Boolean(document.querySelector(`#tabsStrip [data-tab-id="${tabId}"] .file-change-dot`));
+    input.value = 'renombrado';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const renamedTitle = appState.tabs.find(t => t.id === tabId).title;
+    const dotKeptAfterRename = Boolean(document.querySelector(`#tabsStrip [data-tab-id="${tabId}"] .file-change-dot`));
+
+    createNewTab();
+    insertCodeWidgetWithLang('javascript');
+    const sharedId = getActiveTab().id;
+    toggleSplitView(true);
+    selectSplitTab(sharedId);
+    const leftMenuCountBefore = document.getElementById('liveSheetEditor').querySelectorAll('.widget-dropdown-menu:not(.hidden)').length;
+    const rightBtn = document.getElementById('splitSheetEditor').querySelector('.code-widget .widget-dropdown-btn');
+    rightBtn.click();
+    const rightMenuOpen = !document.getElementById('splitSheetEditor').querySelector('.code-widget .widget-dropdown-menu').classList.contains('hidden');
+    const leftStillClosed = document.getElementById('liveSheetEditor').querySelectorAll('.widget-dropdown-menu:not(.hidden)').length === leftMenuCountBefore;
+    const pyOpt = [...document.getElementById('splitSheetEditor').querySelectorAll('.code-widget .widget-dropdown-menu button')].find(b => b.textContent.includes('Python'));
+    pyOpt.click();
+    const rightLang = parseCodeWidgetState(document.getElementById('splitSheetEditor').querySelector('.code-widget')).lang;
+    toggleSplitView(false);
+    return { dotKeptDuringEdit, renamedTitle, dotKeptAfterRename, rightMenuOpen, leftStillClosed, rightLang };
+  });
+  assert.deepEqual(inlineAndSplitDropdown, {
+    dotKeptDuringEdit: true, renamedTitle: 'renombrado.txt', dotKeptAfterRename: true,
+    rightMenuOpen: true, leftStillClosed: true, rightLang: 'python'
+  });
 };

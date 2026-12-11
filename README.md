@@ -24,13 +24,13 @@ A lightweight, 100% offline technical notepad (`v1.3.0`). It combines the speed 
 - **Built-in Diagram Canvas & Interactive Tables**:
   - Resizable shapes with internal rich-text formatting, free text, directional/cardinal connectors (`→`, `↔`, `—`), and editable tables with keyboard navigation (`Tab` / `Alt+Arrows`).
 - **File Sync Status, Version History & Multi-Window Persistence**:
-  - File-linked tabs display a pending-changes indicator dot and show the last saved timestamp (or unverified disk state for restored sessions) in the status bar, backed by atomic disk writes in Electron.
+  - File-linked tabs display a pending-changes indicator dot and show the last saved timestamp (or unverified disk state for restored sessions) in the status bar, backed by atomic disk writes in Electron. Unedited copies of the same file follow newer saves across tabs and windows, while edited copies prompt before overwriting newer disk writes.
   - **Local Version History** (`File → Version History`, powered by `IndexedDB`): keeps up to 20 snapshots per note for 30 days (16 MiB shared limit) with manual snapshots and non-destructive **Restore as copy** into a new unlinked tab.
   - Concurrent multi-window session merging and persistent 15-day Recycle Bin.
 - **3-Mode Spellcheck & Custom Dictionary**:
   - Switch between **Disabled**, **Suggest only** (underlined hints), and **Correct while typing** (`Format → Spellcheck & autocorrect`, undoable with `Ctrl+Z`), and manage a personal dictionary via right-click (`Add to my dictionary`) or the settings dialog.
 - **Clean Export & Import**:
-  - Plain text `.txt`, `.html`, full `.json` session backup, clean PDF (`@media print`), **Copy for AI (Markdown)** with provider-aware token estimator, and bidirectional `.md` that reconstructs headings, formatting, tables, code, science blocks, and **exact canvas coordinates** via native Mermaid `%%` comments.
+  - Plain text `.txt`, `.html`, full `.json` session backup, clean PDF (`@media print`), **Copy for AI (Markdown)** with provider-aware token estimator, and bidirectional `.md` that reconstructs headings, formatting, intentional blank lines, formatted table cells, code, science blocks, and **exact canvas coordinates / rich shape markup** via native Mermaid `%%` comments (guarding opens against binary files and files over 20 MB).
 - **Productivity**: bilingual UI (Spanish / English), split view (`Alt+D`) with active-pane widget editing, local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search with regex support, and note-based word autocomplete.
 
 ## Installation and Usage

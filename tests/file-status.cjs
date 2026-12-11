@@ -104,13 +104,28 @@ module.exports = async function testFileStatus({run, reload}) {
     const first = getActiveTab().id;
     await processOpenedFileContent('igual.txt','X','c:\\qa\\igual.txt');
     const second = getActiveTab().id;
-    const ed=getActiveEditor();
-    ed.textContent='Y'; ed.dispatchEvent(new Event('input',{bubbles:true}));
-    simplePadDesktop.saveFile=async options=>({filePath:options.filePath,fileName:'igual.txt',savedAt:30000});
+    const edit = text => { const ed=getActiveEditor(); ed.textContent=text; ed.dispatchEvent(new Event('input',{bubbles:true})); };
+    edit('Y');
+    let saves=0;
+    simplePadDesktop.saveFile=async options=>({filePath:options.filePath,fileName:'igual.txt',savedAt:30000 + (++saves)});
     await quickSaveActiveTab();
-    return [first, second].map(id=>noteFileStatus(appState.tabs.find(tab=>tab.id===id)));
+    const tabOf = id => appState.tabs.find(tab=>tab.id===id);
+    const synced = [first, second].map(id=>noteFileStatus(tabOf(id)));
+    const followed = getPlainTextFromEditor(Object.assign(document.createElement('div'),{innerHTML:tabOf(first).html}));
+    // An edited copy must not silently overwrite a newer save made from another tab.
+    switchTab(first); edit('Z');
+    switchTab(second); edit('W');
+    await quickSaveActiveTab();
+    const flagged = Boolean(tabOf(first).diskConflict);
+    switchTab(first);
+    const ask = window.confirm;
+    let asked = 0;
+    window.confirm = () => { asked++; return false; };
+    const before = saves;
+    try { await quickSaveActiveTab(); } finally { window.confirm = ask; }
+    return {synced, followed, flagged, asked, blocked: saves === before, status: noteFileStatus(tabOf(first))};
   });
-  assert.deepEqual(aliases,['modified','saved']);
+  assert.deepEqual(aliases,{synced:['saved','saved'], followed:'Y', flagged:true, asked:1, blocked:true, status:'modified'});
   const rich = await run(async () => {
     const fence=String.fromCharCode(96).repeat(3);
     await processOpenedFileContent('codigo.md', fence+'js\n1+2\n'+fence,'C:\\QA\\codigo.md');

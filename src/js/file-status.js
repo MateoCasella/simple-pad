@@ -165,9 +165,10 @@ function refreshFileIndicators() {
   if (document.title !== title) document.title = title;
 }
 
-function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey) {
+function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey, html) {
   const pathKey = filePathKey(path);
   let touched = false;
+  const refreshed = [];
   for (const tab of [...appState.tabs, ...appState.trash]) {
     const source = sourceId && tab.versionKey === versionKey && (tab.id === sourceId || tab.tabId === sourceId);
     if (!source && filePathKey(tab.filePath) !== pathKey) continue;
@@ -175,11 +176,26 @@ function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey) {
     if (source) {
       tab.filePath = path;
       if (newTitle) tab.title = newTitle;
+      delete tab.diskConflict;
+    } else if (typeof html === 'string') {
+      // Another tab or window wrote this file: unedited copies follow it, edited ones must not overwrite it silently.
+      if (noteFileStatus(tab) === 'saved') {
+        tab.html = html;
+        delete tab.diskConflict;
+        refreshed.push(tab);
+      } else {
+        tab.diskConflict = checkpoint.savedAt;
+      }
     }
     tab.diskCheckpoint = checkpoint;
     touched = true;
   }
   if (touched) {
+    for (const tab of refreshed) {
+      for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
+        if (editor.dataset.tabId === tab.id && editor.isConnected) renderSheetContent(editor, tab);
+      }
+    }
     saveTabsToStorage();
     if (sourceId) renderTabsStrip();
     refreshFileIndicators();
@@ -187,9 +203,9 @@ function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey) {
 }
 
 fileChanges?.addEventListener('message', event => {
-  const {path, checkpoint} = event.data || {};
+  const {path, checkpoint, html} = event.data || {};
   if (typeof path === 'string' && path && /^[a-f0-9]{64}$/.test(checkpoint?.digest) && Number.isFinite(checkpoint.savedAt)) {
-    syncSavedFile(path, checkpoint);
+    syncSavedFile(path, checkpoint, null, null, null, typeof html === 'string' ? html : undefined);
   }
 });
 

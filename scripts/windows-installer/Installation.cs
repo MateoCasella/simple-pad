@@ -72,6 +72,22 @@ namespace SimplePadSetup {
             string path = Path.Combine(Target, Executable);
             return File.Exists(path) && FileVersionInfo.GetVersionInfo(path).ProductName == "Simple Pad";
         }
+        static bool IsSimplePadExecutable(string path) {
+            if (String.IsNullOrWhiteSpace(path)) return false;
+            try {
+                if (!File.Exists(path)) return false;
+                if (!String.Equals(Path.GetFileName(path), Executable, StringComparison.OrdinalIgnoreCase)) return false;
+                return FileVersionInfo.GetVersionInfo(path).ProductName == "Simple Pad";
+            } catch (IOException) {
+                return false;
+            } catch (UnauthorizedAccessException) {
+                return false;
+            }
+        }
+        bool OwnsStartMenuLink() {
+            return Shortcut.PointsTo(menuLink, Path.Combine(Target, Executable)) ||
+                IsSimplePadExecutable(Shortcut.TargetOf(menuLink));
+        }
         void CheckClosed() {
             string targetApp = Path.Combine(Target, Executable);
             foreach (var process in Process.GetProcessesByName("Simple Pad")) {
@@ -249,7 +265,7 @@ namespace SimplePadSetup {
                 ManagedFiles().Any(name => File.Exists(Child(Target,name)) || Directory.Exists(Child(Target,name))))
                 throw new IOException("La carpeta de destino contiene archivos que coinciden con los del programa y no se reconoce como una instalación de Simple Pad.");
             if (remove && !IsRecognizedProgram()) throw new IOException("No se encontró Simple Pad en la carpeta registrada.");
-            if (!remove && File.Exists(menuLink) && !Shortcut.PointsTo(menuLink, Path.Combine(Target, Executable)))
+            if (!remove && File.Exists(menuLink) && !OwnsStartMenuLink())
                 throw new IOException("El acceso «Simple Pad» del menú Inicio pertenece a otra aplicación.");
             string parent = Path.GetDirectoryName(work), prefix = Path.GetFileName(work) + ".clean-";
             Directory.CreateDirectory(parent);

@@ -74,7 +74,7 @@ module.exports = async function testExports({ run, reload, window }) {
         detached: appState.tabs.every(t => !t.filePath)
       };
       const before = JSON.stringify(getSessionSnapshot());
-      await open(JSON.stringify({tabs: []}), 'vacío.json');
+      await open(JSON.stringify({tabs: [], exportedAt: new Date().toISOString()}), 'vacío.json');
       const rejectedEmpty = before === JSON.stringify(getSessionSnapshot());
       await open(JSON.stringify({tabs: [backupTab, backupTab]}), 'duplicado.json');
       const rejectedDuplicate = before === JSON.stringify(getSessionSnapshot());
@@ -88,6 +88,11 @@ module.exports = async function testExports({ run, reload, window }) {
         await open(JSON.stringify({tabs:[{...backupTab, html}]}), 'bloque-inválido.json');
       }
       const rejectedWidgets = before === JSON.stringify(getSessionSnapshot());
+      const tabsBeforeBin = appState.tabs.length;
+      await open(new Uint8Array([0x50, 0x4b, 0x00, 0x03]), 'archivo.bin');
+      const rejectedBinary = appState.tabs.length === tabsBeforeBin && /binar/i.test(notepadToastText.textContent);
+      await open(JSON.stringify({tabs: [], theme: 'dark'}), 'config.json');
+      const configAsNote = getActiveTab().title === 'config.json' && getPlainTextFromEditor().includes('"tabs"');
       await open('<ejemplo>\r\nsegunda', 'Entrada.md');
       const imported = getPlainTextFromEditor();
       await open('{"valor":17}', 'datos.json');
@@ -100,7 +105,7 @@ module.exports = async function testExports({ run, reload, window }) {
           html.querySelectorAll('svg.diagram-export foreignObject').length,
           html.querySelectorAll('svg.diagram-export .diagram-connector-line').length,
           html.querySelectorAll('button, input, textarea, [contenteditable], [oninput]').length],
-        restored, portable, rejectedEmpty, rejectedDuplicate, rejectedWidgets, imported, ordinary, txtOpen
+        restored, portable, rejectedEmpty, rejectedDuplicate, rejectedWidgets, rejectedBinary, configAsNote, imported, ordinary, txtOpen
       };
     } finally {
       URL.createObjectURL = create;
@@ -131,6 +136,8 @@ module.exports = async function testExports({ run, reload, window }) {
   assert.equal(results.rejectedEmpty, true);
   assert.equal(results.rejectedDuplicate, true);
   assert.equal(results.rejectedWidgets, true);
+  assert.equal(results.rejectedBinary, true);
+  assert.equal(results.configAsNote, true);
   assert.equal(results.imported, '<ejemplo>\nsegunda');
   assert.deepEqual(JSON.parse(results.ordinary), {valor:17});
   assert.equal(results.txtOpen, 'Hola');
@@ -174,10 +181,28 @@ module.exports = async function testExports({ run, reload, window }) {
     const click = HTMLAnchorElement.prototype.click, create = URL.createObjectURL;
     HTMLAnchorElement.prototype.click = () => {};
     URL.createObjectURL = blob => { captures.push(blob); return 'blob:qa'; };
-    let html, md;
+    let html, md, fidelityMd, fidelityLines, fidelityTable, fidelityShapeHtml;
     try {
       await downloadActiveTab('html'); html = await captures.pop().text();
       await downloadActiveTab('md'); md = await captures.pop().text();
+
+      createNewTab();
+      const fed = getActiveEditor();
+      const richTable = widget('table', { headers: ['Col', 'Nota'], rows: [['<b>Negrita</b><br><i>Línea 2</i>', 'ok']] });
+      const richDiagram = widget('diagram', {
+        canvasW: 660, canvasH: 220,
+        shapes: [{ id: 'sh-rich', type: 'rect', x: 20, y: 20, w: 150, h: 70, html: '<b>Inicio</b><br><i>Detalle</i>' }],
+        connectors: []
+      });
+      fed.innerHTML = '<div>A</div><div><br></div><div>B</div><div>C</div>' + richTable + richDiagram;
+      handleLiveSheetInput(true);
+      await downloadActiveTab('md');
+      fidelityMd = await captures.pop().text();
+      processOpenedFileContent('fidelidad.md', fidelityMd);
+      const reimported = getActiveEditor();
+      fidelityLines = Array.from(reimported.children).slice(0, 4).map(el => el.textContent);
+      fidelityTable = parseTableState(reimported.querySelector('.table-widget'));
+      fidelityShapeHtml = parseDiagramState(reimported.querySelector('.diagram-widget')).shapes[0]?.html;
     } finally {
       HTMLAnchorElement.prototype.click = click;
       URL.createObjectURL = create;
@@ -190,13 +215,19 @@ module.exports = async function testExports({ run, reload, window }) {
         board().connectors.length, parseMathWidgetState(sheet.querySelector('.math-widget')),
         parseCodeWidgetState(sheet.querySelector('.code-widget')).code];
     }
-    return {inserted, html:checkOpened('copia.html',html), md:checkOpened('copia.md',md)};
+    return {
+      inserted, html:checkOpened('copia.html',html), md:checkOpened('copia.md',md),
+      fidelityLines, fidelityCell: fidelityTable.rows[0]?.[0], fidelityShapeHtml
+    };
   });
   assert.deepEqual(roundtrip.inserted,[1,'**literal**',true,'https://example.com/',['Inicio','pH (aq)'],1]);
   const note = [1,'**literal**',['Inicio','pH (aq)'],1,{expr:'E=mc^2',mode:'physics',previewOnly:true},
     'Inicio\n'+String.fromCharCode(96).repeat(3)+'\nFin'];
   assert.deepEqual(roundtrip.html,note);
   assert.deepEqual(roundtrip.md,note);
+  assert.deepEqual(roundtrip.fidelityLines, ['A', '', 'B', 'C']);
+  assert.equal(roundtrip.fidelityCell, '<b>Negrita</b><br><i>Línea 2</i>');
+  assert.equal(roundtrip.fidelityShapeHtml, '<b>Inicio</b><br><i>Detalle</i>');
   const {spawnSync} = require('node:child_process');
   const fs = require('node:fs');
   const path = require('node:path');
@@ -266,6 +297,13 @@ async function testNativeFiles() {
   assert.equal(dialogs,2);
   assert.equal((await fs.readFile(target,'utf8')).trim(),'Restaurada');
   assert.equal(await fs.readFile(original,'utf8'),disk);
+  const binaryFile = path.join(root, 'binario.exe');
+  await fs.writeFile(binaryFile, Buffer.from([0x4d, 0x5a, 0x00, 0x03]));
+  const tabsBeforeBinary = await run(() => appState.tabs.length);
+  opened = binaryFile;
+  await run(() => triggerOpenFile());
+  assert.equal(await run(() => appState.tabs.length), tabsBeforeBinary);
+  assert.match(await run(() => notepadToastText.textContent), /binar/i);
 }
 
 if (process.env.SIMPLEPAD_NATIVE_EXPORT_QA === '1') {
