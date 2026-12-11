@@ -259,8 +259,8 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
     resizeSelectedShapeInDiagram(board.dataset.diagramId, 20);
     const resizedW = parseDiagramState(board).shapes[0].w;
     undoEdit();
-    const undoneW = parseDiagramState(board).shapes[0].w;
     const mountedBoard = getActiveEditor().querySelector('.diagram-widget');
+    const undoneW = parseDiagramState(mountedBoard).shapes[0].w;
     mountedBoard.style.width = '390px';
     const farShape = mountedBoard.querySelector('.diagram-shape');
     farShape.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 50 }));
