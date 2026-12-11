@@ -90,7 +90,13 @@ namespace SimplePadSetup {
         async void ExecuteAction() {
             if (busy) return;
             if (completed) {
-                if (!remove) Process.Start(Path.Combine(install.Target, Installation.Executable));
+                if (!remove) {
+                    try {
+                        Process.Start(Path.Combine(install.Target, Installation.Executable));
+                    } catch (Exception error) {
+                        MessageBox.Show(this, error.Message, "Simple Pad", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    }
+                }
                 Close(); return;
             }
             busy = true; action.Enabled = false; cancel.Enabled = false;

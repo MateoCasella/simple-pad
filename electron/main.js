@@ -4,8 +4,42 @@ const fs = require('fs/promises');
 const { configureSpelling, spellingMenuItems } = require('./spelling');
 const { randomUUID } = require('crypto');
 
+const MAX_NOTE_BYTES = 20 * 1024 * 1024;
 const fileWrites = new Map();
 let lastDiskSave = 0;
+
+async function readNoteFile(filePath) {
+  const fileName = path.basename(filePath);
+  try {
+    const stat = await fs.stat(filePath);
+    if (!stat.isFile()) return { error: 'read', fileName };
+    if (stat.size > MAX_NOTE_BYTES) return { error: 'too-large', maxMB: 20, fileName };
+    if (stat.size > 0) {
+      const sampleSize = Math.min(8192, stat.size);
+      const buf = Buffer.alloc(sampleSize);
+      const handle = await fs.open(filePath, 'r');
+      let bytesRead = 0;
+      try {
+        const res = await handle.read(buf, 0, sampleSize, 0);
+        bytesRead = res.bytesRead;
+      } finally {
+        await handle.close();
+      }
+      if (buf.subarray(0, bytesRead).includes(0)) {
+        return { error: 'binary', fileName };
+      }
+    }
+    const content = await fs.readFile(filePath, 'utf-8');
+    return {
+      canceled: false,
+      filePath,
+      fileName,
+      content
+    };
+  } catch (_) {
+    return { error: 'read', fileName };
+  }
+}
 
 function writeNoteFile(destination, content) {
   const key = path.resolve(destination).toLowerCase();
@@ -82,8 +116,24 @@ function createWindow() {
 
     if (params.isEditable) {
       template.push(
-        { role: 'undo', label: 'Deshacer / Undo' },
-        { role: 'redo', label: 'Rehacer / Redo' },
+        {
+          label: 'Deshacer / Undo',
+          click: () => contents.executeJavaScript(`(() => {
+            const ae = document.activeElement;
+            const inModal = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && !ae.closest('#liveSheetEditor, #splitSheetEditor');
+            if (!inModal && typeof window.undoEdit === 'function') { window.undoEdit(); return true; }
+            return false;
+          })()`).then(handled => { if (!handled && !contents.isDestroyed()) contents.undo(); }).catch(() => {})
+        },
+        {
+          label: 'Rehacer / Redo',
+          click: () => contents.executeJavaScript(`(() => {
+            const ae = document.activeElement;
+            const inModal = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA') && !ae.closest('#liveSheetEditor, #splitSheetEditor');
+            if (!inModal && typeof window.redoEdit === 'function') { window.redoEdit(); return true; }
+            return false;
+          })()`).then(handled => { if (!handled && !contents.isDestroyed()) contents.redo(); }).catch(() => {})
+        },
         { type: 'separator' },
         { role: 'cut', label: 'Cortar / Cut', enabled: hasSelection },
         { role: 'copy', label: 'Copiar / Copy', enabled: hasSelection },
@@ -140,14 +190,7 @@ ipcMain.handle('dialog:openFile', async () => {
   if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
     return { canceled: true };
   }
-  const filePath = res.filePaths[0];
-  const content = await fs.readFile(filePath, 'utf-8');
-  return {
-    canceled: false,
-    filePath,
-    fileName: path.basename(filePath),
-    content
-  };
+  return readNoteFile(res.filePaths[0]);
 });
 
 ipcMain.handle('dialog:saveFile', async (_event, { filePath, defaultName, content, ext }) => {

@@ -147,8 +147,11 @@
     }
     const closeAllMathDropdowns = closeAllWidgetDropdowns;
 
-    function toggleWidgetDropdown(menuId) {
-      const menu = getActiveEditor()?.querySelector('#' + CSS.escape(menuId)) || document.getElementById(menuId);
+    function toggleWidgetDropdown(menuId, button) {
+      const wrap = button?.closest?.('.widget-dropdown-wrap');
+      if (wrap && typeof selectEditingPane === 'function') selectEditingPane(Boolean(wrap.closest('#splitSheetEditor')));
+      const menu = wrap?.querySelector('.widget-dropdown-menu, [id="' + CSS.escape(menuId) + '"]') ||
+        getActiveEditor()?.querySelector('#' + CSS.escape(menuId)) || document.getElementById(menuId);
       if (!menu) return;
       const willOpen = menu.classList.contains('hidden');
       closeAllWidgetDropdowns(menu);
@@ -661,7 +664,7 @@
           <div class="flex items-center gap-1.5 flex-wrap">
             <!-- Monochrome Science Discipline Dropdown -->
             <div class="widget-dropdown-wrap relative">
-              <button type="button" onmousedown="event.preventDefault(); event.stopPropagation();" onclick="event.stopPropagation(); toggleWidgetDropdown('${modeMenuId}')" aria-label="Cambiar ciencia" class="widget-dropdown-btn menu-trigger flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-800 border border-slate-300/80 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] hover:bg-white dark:hover:bg-zinc-700 transition">
+              <button type="button" onmousedown="event.preventDefault(); event.stopPropagation();" onclick="event.stopPropagation(); toggleWidgetDropdown('${modeMenuId}', this)" aria-label="Cambiar ciencia" class="widget-dropdown-btn menu-trigger flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-800 border border-slate-300/80 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] hover:bg-white dark:hover:bg-zinc-700 transition">
                 ${cfg.iconSvg}
                 <span>${appState.lang === 'en' ? cfg.nameEn : cfg.name}</span>
                 <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"></path></svg>
@@ -673,7 +676,7 @@
 
             <!-- Grouped Symbols Dropdown List with Monochrome Omega Icon -->
             <div class="widget-dropdown-wrap relative ${st.previewOnly ? 'hidden' : ''}">
-              <button type="button" onmousedown="event.preventDefault(); event.stopPropagation();" onclick="event.stopPropagation(); toggleWidgetDropdown('${symMenuId}')" title="Insertar símbolos de ${cfg.name}" class="widget-dropdown-btn menu-trigger flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-800 border border-slate-300/80 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] hover:bg-white dark:hover:bg-zinc-700 transition">
+              <button type="button" onmousedown="event.preventDefault(); event.stopPropagation();" onclick="event.stopPropagation(); toggleWidgetDropdown('${symMenuId}', this)" title="Insertar símbolos de ${cfg.name}" class="widget-dropdown-btn menu-trigger flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-800 border border-slate-300/80 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] hover:bg-white dark:hover:bg-zinc-700 transition">
                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19h5v-2a6.5 6.5 0 1 1 4 0v2h5"></path></svg>
                 <span>${appState.lang === 'en' ? 'Symbols' : 'Símbolos'}</span>
                 <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"></path></svg>

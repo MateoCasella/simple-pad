@@ -44,15 +44,23 @@ namespace SimplePadSetup {
             void SetValue(ref PropertyKey key, ref StringVariant value);
             void Commit();
         }
-        internal static bool PointsTo(string file, string expected) {
-            if (!File.Exists(file)) return false;
+        internal static string TargetOf(string file) {
+            if (!File.Exists(file)) return null;
             var shell = new ShellLink();
             try {
                 ((IPersistFile)shell).Load(file, 0);
                 var value = new StringBuilder(32768);
                 ((ILink)shell).GetPath(value, value.Capacity, IntPtr.Zero, 4);
-                return String.Equals(value.ToString(), expected, StringComparison.OrdinalIgnoreCase);
+                return value.ToString();
+            } catch (COMException) {
+                return null;
+            } catch (IOException) {
+                return null;
             } finally { Marshal.FinalReleaseComObject(shell); }
+        }
+        internal static bool PointsTo(string file, string expected) {
+            string target = TargetOf(file);
+            return target != null && String.Equals(target, expected, StringComparison.OrdinalIgnoreCase);
         }
         internal static void Write(string file, string target) {
             var shell = new ShellLink();

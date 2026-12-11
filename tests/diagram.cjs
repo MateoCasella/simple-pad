@@ -234,4 +234,45 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
       [...editor.querySelectorAll('.table-widget')].map(w => w.querySelector('td').textContent)];
   });
   assert.deepEqual(afterPaste, [beforePaste, ['última copia', 'última copia']], 'Ctrl+V en el lienzo pega la tabla copiada más recientemente');
+
+  const wideBoard = await run(() => {
+    createNewTab();
+    const editor = getActiveEditor();
+    const board = document.createElement('div');
+    board.className = 'diagram-widget';
+    board.dataset.state = JSON.stringify({
+      canvasW: 660,
+      canvasH: 300,
+      shapes: [{ id: 'sh-far', type: 'rect', x: 900, y: 40, w: 120, h: 60, html: 'Lejos' }],
+      connectors: []
+    });
+    editor.appendChild(board);
+    mountDiagramWidget(board);
+    handleLiveSheetInput(true);
+    const shapeEl = board.querySelector('.diagram-shape');
+    shapeEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 50, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    const resizer = board.querySelector('.diagram-board-resizer-bottom');
+    resizer.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    const keptSelection = getDiagramRuntime(board.dataset.diagramId).selectedShapeId === 'sh-far';
+    resizeSelectedShapeInDiagram(board.dataset.diagramId, 20);
+    const resizedW = parseDiagramState(board).shapes[0].w;
+    undoEdit();
+    const undoneW = parseDiagramState(board).shapes[0].w;
+    const mountedBoard = getActiveEditor().querySelector('.diagram-widget');
+    mountedBoard.style.width = '390px';
+    const farShape = mountedBoard.querySelector('.diagram-shape');
+    farShape.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: 100, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent('mousemove', { buttons: 1, clientX: 105, clientY: 50 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+    const draggedX = parseDiagramState(mountedBoard).shapes[0].x;
+    const exportSvgWidth = Number(buildExportNote().querySelector('svg.diagram-export')?.getAttribute('width'));
+    return { keptSelection, resizedW, undoneW, draggedX, exportSvgWidth };
+  });
+  assert.equal(wideBoard.keptSelection, true, 'El resizer inferior no debe deseleccionar la figura');
+  assert.equal(wideBoard.resizedW, 140);
+  assert.equal(wideBoard.undoneW, 120, 'Cambiar tamaño de figura debe registrarse en el historial');
+  assert.ok(wideBoard.draggedX >= 900, 'Mover una figura fuera del ancho visible no debe encerrarla a la izquierda');
+  assert.ok(wideBoard.exportSvgWidth >= 1020, 'La exportación HTML debe cubrir figuras más allá de canvasW');
 };

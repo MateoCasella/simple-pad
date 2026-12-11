@@ -1,15 +1,31 @@
 // ==========================================
     // FILE OPEN & SAVE
     // ==========================================
+    const MAX_OPEN_FILE_BYTES = 20 * 1024 * 1024;
+
+    function showOpenFileError(code) {
+      if (code === 'too-large') {
+        showToast(t('El archivo supera el límite de 20 MB', 'File exceeds the 20 MB limit'));
+      } else if (code === 'binary') {
+        showToast(t('No se pueden abrir archivos binarios', 'Binary files cannot be opened'));
+      } else {
+        showToast(t('No se pudo abrir el archivo', 'Could not open the file'));
+      }
+    }
+
     async function triggerOpenFile() {
       if (window.simplePadDesktop && window.simplePadDesktop.isDesktop) {
         try {
           const res = await window.simplePadDesktop.openFile();
+          if (res?.error) {
+            showOpenFileError(res.error);
+            return;
+          }
           if (res && !res.canceled) {
             await processOpenedFileContent(res.fileName, res.content, res.filePath);
           }
         } catch (err) {
-          showToast('No se pudo abrir el archivo');
+          showOpenFileError('read');
         }
         return;
       }
@@ -18,7 +34,7 @@
     }
 
     function portableNotes(notes) {
-      return notes.map(({filePath, diskCheckpoint, versionKey, ...note}) => note);
+      return notes.map(({filePath, diskCheckpoint, diskConflict, versionKey, ...note}) => note);
     }
 
     function canOpenBackup(snapshot) {
@@ -57,9 +73,10 @@
       if (isJson) {
         let backup;
         try { backup = JSON.parse(text); } catch (_) { /* Preserve unfinished JSON as a text note. */ }
+        const noteLike = note => note && typeof note === 'object' && !Array.isArray(note);
         if (backup && Array.isArray(backup.tabs) && (
-            !backup.tabs.length || 'exportedAt' in backup || 'trash' in backup ||
-            backup.tabs.some(note => note && typeof note === 'object' && 'html' in note))) {
+            backup.tabs.some(note => noteLike(note) && 'html' in note) ||
+            (('exportedAt' in backup || 'trash' in backup) && backup.tabs.every(noteLike)))) {
           if (!canOpenBackup(backup)) {
             showToast('El respaldo tiene datos inválidos. Tu sesión sigue abierta.');
             return;
@@ -217,6 +234,10 @@
           });
           const kind = line.match(/^%%\s*connection type=(1-n|n-1|1-1)$/);
           if (kind && connectors.length) connectors.at(-1).type = kind[1];
+          const rich = line.match(/^%%\s*html\s+([\w-]+)\s+([A-Za-z0-9+/=]+)$/);
+          if (rich && nodes.has(rich[1])) {
+            try { nodes.get(rich[1]).html = sanitizeImportedHtml(decodeUtf8Base64(rich[2])); } catch (_) { /* Keep the plain label. */ }
+          }
           continue;
         }
         let previous = readNode(line);
@@ -270,10 +291,22 @@
       let i = 0;
       const widgetSeed = crypto.randomUUID();
       let scienceMeta = null;
+      // One blank line separates blocks; every additional one is an empty line of the note.
+      let blankRun = 0;
 
       while (i < lines.length) {
         const line = lines[i];
         const trimmed = line.trim();
+
+        if (!trimmed) {
+          blankRun++;
+          i++;
+          continue;
+        }
+        if (out.length && blankRun > 1) {
+          for (let n = 1; n < blankRun; n++) out.push('<div class="txt-mediano"><br></div>');
+        }
+        blankRun = 0;
 
         const science = trimmed.match(/^<!-- simple-pad science=(math|physics|chemistry)( preview)? -->$/);
         if (science && lines[i + 1]?.trim().startsWith('$$')) {
@@ -335,11 +368,12 @@
         // 3. GFM Table (| col1 | col2 | followed by | --- | --- |)
         if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|[\s:|\-]+\|$/.test(lines[i + 1].trim())) {
           const splitRow = r => r.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
-          const headers = splitRow(trimmed).map(c => parseMarkdownInlineToHtml(c));
+          const cellHtml = c => c.split(/<br\s*\/?>/i).map(part => parseMarkdownInlineToHtml(part)).join('<br>');
+          const headers = splitRow(trimmed).map(cellHtml);
           i += 2; // skip header + separator
           const rows = [];
           while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
-            const cells = splitRow(lines[i]).map(c => parseMarkdownInlineToHtml(c));
+            const cells = splitRow(lines[i]).map(cellHtml);
             while (cells.length < headers.length) cells.push('');
             rows.push(cells.slice(0, headers.length));
             i++;
@@ -379,12 +413,8 @@
           continue;
         }
 
-        // 8. Blank line or normal paragraph
-        if (!trimmed) {
-          out.push('<div class="txt-mediano"><br></div>');
-        } else {
-          out.push(`<div class="txt-mediano">${parseMarkdownInlineToHtml(line)}</div>`);
-        }
+        // 8. Normal paragraph (blank lines are handled at the top of the loop)
+        out.push(`<div class="txt-mediano">${parseMarkdownInlineToHtml(line)}</div>`);
         i++;
       }
 
@@ -395,8 +425,20 @@
       const file = event.target.files?.[0];
       if (!file) return;
       event.target.value = '';
-      try { processOpenedFileContent(file.name, await file.text()); }
-      catch (error) { showToast('No se pudo abrir el archivo'); }
+      try {
+        if (file.size > MAX_OPEN_FILE_BYTES) {
+          showOpenFileError('too-large');
+          return;
+        }
+        const head = new Uint8Array(await file.slice(0, 8192).arrayBuffer());
+        if (head.includes(0)) {
+          showOpenFileError('binary');
+          return;
+        }
+        processOpenedFileContent(file.name, await file.text());
+      } catch (error) {
+        showOpenFileError('read');
+      }
     }
 
     // ==========================================
@@ -436,9 +478,15 @@
       function stripCellText(rawHtml) {
         const d = document.createElement('div');
         d.innerHTML = rawHtml || '';
-        return (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+        // Block children are separate lines inside the cell; GFM tables only allow them as <br>.
+        for (const block of d.querySelectorAll('div, p, li')) {
+          if (block.previousSibling) block.before(document.createElement('br'));
+        }
+        return serializeInline(d).replace(/\u00a0/g, ' ').trim()
+          .split(/\s*\n\s*/).join('<br>').replace(/[ \t]+/g, ' ').replace(/\|/g, '\\|');
       }
 
+      const EMPTY_LINE = '\u0000empty';
       const blocks = [];
       function emitChildren(parent) {
         let inline = '';
@@ -515,8 +563,9 @@
 
         if (node.classList.contains('diagram-widget')) {
           const st = parseDiagramState(node);
-          const boardW = Math.round(st.canvasW || 660);
-          const boardH = Math.round(st.canvasH || st.boardHeight || st.height || 300);
+          const size = diagramContentSize(st);
+          const boardW = size.w;
+          const boardH = size.h;
           const mLines = ['```mermaid', 'flowchart LR', `  %% board h=${boardH} w=${boardW}`];
           const idMap = {};
           (st.shapes || []).forEach((s, idx) => {
@@ -536,6 +585,10 @@
             const sh = Math.round(Number(s.h) || 60);
             const stype = s.type || 'rect';
             mLines.push(`  %% pos ${mId} x=${sx} y=${sy} w=${sw} h=${sh} type=${stype}`);
+            // Plain labels lose formatting; the exact (sanitized on import) HTML travels as a comment.
+            if (typeof s.html === 'string' && s.html && s.html !== escapeHtml(lbl.replace(/#38;/g, '&').replace(/#quot;/g, '"'))) {
+              mLines.push(`  %% html ${mId} ${encodeUtf8Base64(s.html)}`);
+            }
           });
           (st.connectors || []).forEach(c => {
             const a = idMap[c.from];
@@ -563,7 +616,10 @@
         }
 
         const lineText = serializeInline(node).replace(/\n+$/, '').trim();
-        if (!lineText) return;
+        if (!lineText) {
+          if (tag === 'div' || tag === 'p') blocks.push(EMPTY_LINE);
+          return;
+        }
         if (node.classList.contains('txt-grande') || tag === 'h1') {
           blocks.push(`# ${lineText}`);
         } else {
@@ -572,7 +628,18 @@
       }
       emitChildren(container);
 
-      const body = blocks.join('\n\n');
+      // Blocks are separated by one blank line; each empty note line adds one more.
+      // Leading and trailing empty lines carry no content and are dropped.
+      let body = '', pendingEmpty = 0;
+      for (const block of blocks) {
+        if (block === EMPTY_LINE) {
+          if (body) pendingEmpty++;
+          continue;
+        }
+        if (body) body += '\n\n' + '\n'.repeat(pendingEmpty);
+        body += block;
+        pendingEmpty = 0;
+      }
       return title ? `<!-- Archivo: ${title} -->\n\n${body}\n` : `${body}\n`;
     }
 
@@ -606,11 +673,11 @@
         for (const name of el.getAttributeNames()) {
           if (/^on/i.test(name) || ['srcdoc','src','srcset','action','formaction','autofocus','id','name'].includes(name)) el.removeAttribute(name);
           if (name === 'href' && !/^(https?:|mailto:|#)/i.test(el.getAttribute(name))) el.removeAttribute(name);
-          if (/^data-(diagram|code|table|math)-id$/.test(name) && !/^[\\w.:-]+$/.test(el.getAttribute(name))) el.removeAttribute(name);
+          if (/^data-(diagram|code|table|math)-id$/.test(name) && !/^[\w.:-]+$/.test(el.getAttribute(name))) el.removeAttribute(name);
         }
         if (el.matches('.tab-mention-chip')) {
           const id = el.dataset.targetTabId || '';
-          if (/^[\\w.:-]+$/.test(id)) el.setAttribute('onclick', "openMentionedTab('" + id + "')");
+          if (/^[\w.:-]+$/.test(id)) el.setAttribute('onclick', "openMentionedTab('" + id + "')");
         }
       }
       return template.innerHTML;
@@ -671,9 +738,10 @@
         const state = parseDiagramState(widget);
         const ns = 'http://www.w3.org/2000/svg';
         const svg = widget.querySelector('svg.diagram-svg-layer') || document.createElementNS(ns, 'svg');
+        const size = diagramContentSize(state);
         svg.setAttribute('class', 'diagram-export');
-        svg.setAttribute('width', state.canvasW);
-        svg.setAttribute('viewBox', '0 0 ' + state.canvasW + ' ' + state.canvasH);
+        svg.setAttribute('width', size.w);
+        svg.setAttribute('viewBox', '0 0 ' + size.w + ' ' + size.h);
         svg.querySelectorAll('.diagram-connector-hit').forEach(line => line.remove());
         for (const shape of state.shapes) {
           const {w, h} = getShapeDimensions(shape);
@@ -778,6 +846,11 @@
           const source = appState.tabs.find(sameSource) || appState.trash.find(sameSource);
           const currentPath = source?.filePath || tab.filePath;
           const canOverwrite = silentIfLinked && currentPath && currentPath.toLowerCase().endsWith('.' + ext.toLowerCase());
+          if (canOverwrite && source?.diskConflict && !window.confirm(t(
+              'Este archivo se guardó desde otra pestaña o ventana después de que lo editaras aquí. ¿Sobrescribirlo con esta versión?',
+              'This file was saved from another tab or window after you edited it here. Overwrite it with this version?'))) {
+            return;
+          }
           let checkpoint, result;
           try {
             checkpoint = await makeFileCheckpoint(ext, content);
@@ -790,8 +863,8 @@
           }
           if (!result || result.canceled) return;
           checkpoint.savedAt = result.savedAt || Date.now();
-          syncSavedFile(result.filePath, checkpoint, tab.id, result.fileName, historyNote.versionKey);
-          fileChanges?.postMessage({path:result.filePath, checkpoint});
+          syncSavedFile(result.filePath, checkpoint, tab.id, result.fileName, historyNote.versionKey, historyNote.html);
+          fileChanges?.postMessage({path:result.filePath, checkpoint, html:historyNote.html});
           if (typeof noteVersions !== 'undefined') {
             noteVersions.captureManual({...historyNote, title:result.fileName || historyNote.title});
           }
