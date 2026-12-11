@@ -93,7 +93,11 @@ module.exports = async ({ run, reload, key }) => {
   await run(() => {
     applyLanguage('es');
     setSpellingMode('suggest');
-    spellTestLine('GRASIAS');
+    const ed = getActiveEditor();
+    ed.replaceChildren(document.createTextNode('GRASIAS'));
+    ed.focus();
+    getSelection().collapse(ed.firstChild, 7);
+    handleLiveSheetInput();
   });
   await waitForHighlights();
   const capsRes = await run(() => {
@@ -105,7 +109,13 @@ module.exports = async ({ run, reload, key }) => {
       suggestion = spellingContextAt(rect.x + rect.width / 2, rect.y + rect.height / 2).suggestion;
     }
     setSpellingMode('correct');
-    const acronymKept = spellTestType('CODIGO');
+    const ed = getActiveEditor();
+    ed.replaceChildren(document.createTextNode('CODIGO'));
+    ed.focus();
+    getSelection().collapse(ed.firstChild, 6);
+    handleLiveSheetInput();
+    document.execCommand('insertText', false, ' ');
+    const acronymKept = ed.textContent.trimEnd();
     return { hl, suggestion, acronymKept };
   });
   assert.deepEqual(capsRes, { hl: ['GRASIAS'], suggestion: 'GRACIAS', acronymKept: 'CODIGO' });

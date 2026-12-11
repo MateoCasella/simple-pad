@@ -1239,7 +1239,8 @@
       const sel = window.getSelection();
       if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
         const el = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
-        if (!el || !el.closest('.diagram-widget')) {
+        const focusedDiagram = document.activeElement?.closest?.('.diagram-widget');
+        if ((!el || !el.closest('.diagram-widget')) && !focusedDiagram) {
           appState.activeShapeContext = null;
           setActiveDiagramFocus(null);
         }

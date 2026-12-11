@@ -278,9 +278,10 @@
 
     function fallbackExecCopy(text) {
       const prevFocus = document.activeElement;
+      const prevEditable = Boolean(prevFocus && (prevFocus.isContentEditable || prevFocus.closest?.('[contenteditable="true"]')));
       const sel = window.getSelection();
       const savedRanges = [];
-      if (sel) {
+      if (prevEditable && sel) {
         for (let i = 0; i < sel.rangeCount; i++) savedRanges.push(sel.getRangeAt(i).cloneRange());
       }
       const ta = document.createElement('textarea');
@@ -296,11 +297,14 @@
         ta.setSelectionRange(0, ta.value.length);
         ok = document.execCommand('copy');
       } finally {
+        try { ta.blur(); } catch (_) {}
         ta.remove();
         if (sel) {
           sel.removeAllRanges();
-          for (const r of savedRanges) {
-            try { sel.addRange(r); } catch (_) {}
+          if (prevEditable) {
+            for (const r of savedRanges) {
+              try { sel.addRange(r); } catch (_) {}
+            }
           }
         }
         if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) {

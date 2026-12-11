@@ -172,6 +172,8 @@ module.exports = async function testInterface({ run, reload, key, external }) {
 
   // #19: Gutter aligns with wrapped/heading lines and expands for >=100 lines.
   const gutterMetrics = await run(() => {
+    const prevWrap = appState.wordWrap;
+    appState.wordWrap = true;
     appState.showLineNumbers = true;
     applyVisualPreferences();
     createNewTab();
@@ -188,6 +190,7 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     updateLineNumbersGutter();
     const width105 = document.getElementById('lineNumbersGutter').getBoundingClientRect().width;
     appState.showLineNumbers = false;
+    appState.wordWrap = prevWrap;
     applyVisualPreferences();
     return { wrappedGapOk, width105 };
   });
