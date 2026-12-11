@@ -30,7 +30,8 @@
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
-        saveTabsToStorage();
+        if (typeof scheduleSaveTabsToStorage === 'function') scheduleSaveTabsToStorage();
+        else saveTabsToStorage();
       }
     }
 
@@ -64,13 +65,18 @@
         }
       };
       const st = parseTableState(widget);
+      const cellSpell = (typeof shouldUseNativeSpellcheck === 'function'
+        ? shouldUseNativeSpellcheck()
+        : (typeof appState !== 'undefined' && appState.spellingMode !== 'off' && (!!window.simplePadDesktop?.isDesktop || !window.CSS?.highlights)))
+        ? 'true'
+        : 'false';
 
       const thsHtml = st.headers.map((h, cIdx) =>
-        `<th contenteditable="true" spellcheck="false" onfocus="recordTableCellFocus('${tblId}', -1, ${cIdx})" onclick="recordTableCellFocus('${tblId}', -1, ${cIdx})" onkeydown="handleTableCellKeyDown(event, '${tblId}', -1, ${cIdx})" oninput="handleTableCellInput('${tblId}')">${h || '<br>'}</th>`
+        `<th contenteditable="true" spellcheck="${cellSpell}" onfocus="recordTableCellFocus('${tblId}', -1, ${cIdx})" onclick="recordTableCellFocus('${tblId}', -1, ${cIdx})" onkeydown="handleTableCellKeyDown(event, '${tblId}', -1, ${cIdx})" oninput="handleTableCellInput('${tblId}')">${h || '<br>'}</th>`
       ).join('');
       const trsHtml = st.rows.map((row, rIdx) => {
         const tds = row.map((c, cIdx) =>
-          `<td contenteditable="true" spellcheck="false" onfocus="recordTableCellFocus('${tblId}', ${rIdx}, ${cIdx})" onclick="recordTableCellFocus('${tblId}', ${rIdx}, ${cIdx})" onkeydown="handleTableCellKeyDown(event, '${tblId}', ${rIdx}, ${cIdx})" oninput="handleTableCellInput('${tblId}')">${c || '<br>'}</td>`
+          `<td contenteditable="true" spellcheck="${cellSpell}" onfocus="recordTableCellFocus('${tblId}', ${rIdx}, ${cIdx})" onclick="recordTableCellFocus('${tblId}', ${rIdx}, ${cIdx})" onkeydown="handleTableCellKeyDown(event, '${tblId}', ${rIdx}, ${cIdx})" oninput="handleTableCellInput('${tblId}')">${c || '<br>'}</td>`
         ).join('');
         return `<tr>${tds}</tr>`;
       }).join('');
@@ -188,6 +194,10 @@
         } else if (e.key === 'ArrowUp') {
           e.preventDefault();
           e.stopPropagation();
+          if (rowIdx < 0) {
+            showToast(t('No se puede eliminar la fila de encabezado', 'Cannot delete the header row'));
+            return;
+          }
           recordTableCellFocus(tblId, rowIdx, colIdx);
           removeRowFromTableWidget(tblId);
           focusTableCell(tblId, Math.max(0, Math.min(rowIdx, totalRows - 2)), colIdx);
@@ -310,14 +320,14 @@
         state: JSON.parse(JSON.stringify(st)),
         plainText
       };
-      writeTextToSystemClipboard(plainText);
-      if (btnEl) {
-        const origHtml = btnEl.innerHTML;
-        btnEl.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-        setTimeout(() => {
-          if (document.body.contains(btnEl)) btnEl.innerHTML = origHtml;
-        }, 1400);
-      }
+      Promise.resolve(writeTextToSystemClipboard(plainText)).catch(() => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
+      flashCopyButton(
+        btnEl,
+        '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+        1400
+      );
       showToast('✓ Tabla copiada al portapapeles (podés pegarla con Ctrl+V)');
     }
 
@@ -364,7 +374,12 @@
     function insertTableInSheet() {
       const editor = getActiveEditor();
       if (!editor) return;
-      editor.focus();
+      const liveSel = window.getSelection();
+      if (!liveSel || !liveSel.rangeCount || !editor.contains(liveSel.anchorNode)) {
+        restoreSavedSelection();
+      } else {
+        editor.focus();
+      }
 
       const tblId = 'tbl-' + Date.now();
       const initialTableState = {
@@ -487,7 +502,8 @@
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
-        saveTabsToStorage();
+        if (typeof scheduleSaveTabsToStorage === 'function') scheduleSaveTabsToStorage();
+        else saveTabsToStorage();
       }
     }
 
@@ -597,12 +613,11 @@
       const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(st.code || '');
-        }
-      } catch (e) {}
-      showToast('✓ Código copiado');
+      Promise.resolve(writeTextToSystemClipboard(st.code || '')).then(() => {
+        showToast(t('✓ Código copiado', '✓ Code copied'));
+      }, () => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
     }
 
     function removeCodeWidget(codeId) {

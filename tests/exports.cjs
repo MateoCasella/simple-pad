@@ -228,6 +228,46 @@ module.exports = async function testExports({ run, reload, window }) {
   assert.deepEqual(roundtrip.fidelityLines, ['A', '', 'B', 'C']);
   assert.equal(roundtrip.fidelityCell, '<b>Negrita</b><br><i>Línea 2</i>');
   assert.equal(roundtrip.fidelityShapeHtml, '<b>Inicio</b><br><i>Detalle</i>');
+
+  const wave2Exports = await run(async () => {
+    createNewTab();
+    const targetTab = getActiveTab();
+    targetTab.title = 'objetivo.txt';
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = `<ul class="list-circle-style pl-6 my-1"><li>Círculo</li></ul>` +
+      `<ol class="list-alpha-style pl-6 my-1"><li>Alfa</li></ol>` +
+      `<div>Ver <span class="tab-mention-chip" contenteditable="false" data-target-tab-id="${targetTab.id}" onclick="openMentionedTab('${targetTab.id}')">@objetivo.txt</span> aquí</div>`;
+    handleLiveSheetInput(true);
+    const exportedDoc = buildExportNote();
+    const exportCss = document.getElementById('noteExportStyles')?.textContent || '';
+    const hasExportedLists = Boolean(exportedDoc.querySelector('ul.list-circle-style') && exportedDoc.querySelector('ol.list-alpha-style'));
+    const mdOut = convertTabHtmlToMarkdown(ed.innerHTML, 'wave2.txt');
+    processOpenedFileContent('wave2.md', mdOut);
+    const reEd = getActiveEditor();
+    return {
+      hasCircleCss: hasExportedLists && exportCss.includes('list-circle-style') && exportCss.includes('list-style-type: circle'),
+      hasAlphaCss: hasExportedLists && exportCss.includes('list-alpha-style') && exportCss.includes('lower-alpha'),
+      hasCircleMd: mdOut.includes('<!-- simple-pad list=circle -->'),
+      hasAlphaMd: mdOut.includes('<!-- simple-pad list=alpha -->'),
+      hasMentionMd: mdOut.includes(`[@objetivo.txt](simplepad:tab/${targetTab.id})`),
+      reCircle: Boolean(reEd.querySelector('ul.list-circle-style')),
+      reAlpha: Boolean(reEd.querySelector('ol.list-alpha-style')),
+      reMentionTarget: reEd.querySelector('.tab-mention-chip')?.getAttribute('data-target-tab-id') || ''
+    };
+  });
+  assert.deepEqual(wave2Exports, {
+    hasCircleCss: true,
+    hasAlphaCss: true,
+    hasCircleMd: true,
+    hasAlphaMd: true,
+    hasMentionMd: true,
+    reCircle: true,
+    reAlpha: true,
+    reMentionTarget: wave2Exports.reMentionTarget
+  });
+  assert.ok(wave2Exports.reMentionTarget.length > 0);
+
   const {spawnSync} = require('node:child_process');
   const fs = require('node:fs');
   const path = require('node:path');

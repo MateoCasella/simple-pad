@@ -501,7 +501,7 @@
 
     function collectWordsFromActiveSheet(excludePrefixLower) {
       const plain = getPlainTextFromEditor();
-      const rawWords = plain.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9_]{4,}/g) || [];
+      const rawWords = plain.match(/[\p{L}\p{M}\p{N}_]{4,}/gu) || [];
       const freq = new Map();
       const canonical = new Map();
       for (let i = 0; i < rawWords.length; i++) {
@@ -516,6 +516,56 @@
         else freq.set(excludePrefixLower, c);
       }
       return { freq, canonical };
+    }
+
+    function isAutocompleteBoundaryEl(el) {
+      if (!el || el.nodeType !== 1) return false;
+      const tag = el.tagName;
+      if (tag === 'BR' || tag === 'HR') return true;
+      return tag === 'DIV' || tag === 'P' || tag === 'LI' || tag === 'UL' || tag === 'OL' ||
+        tag === 'BLOCKQUOTE' || tag === 'PRE' || tag === 'H1' || tag === 'H2' || tag === 'H3' ||
+        tag === 'H4' || tag === 'H5' || tag === 'H6' ||
+        el.classList.contains('diagram-widget') || el.classList.contains('table-widget') ||
+        el.classList.contains('code-widget') || el.classList.contains('math-widget');
+    }
+
+    function getEdgeCharInSubtree(node, direction) {
+      if (!node) return null;
+      if (node.nodeType === 3) {
+        const val = node.nodeValue || '';
+        if (!val.length) return null;
+        return direction < 0 ? val[val.length - 1] : val[0];
+      }
+      if (node.nodeType !== 1) return null;
+      if (isAutocompleteBoundaryEl(node)) return '';
+      const children = node.childNodes;
+      if (direction < 0) {
+        for (let i = children.length - 1; i >= 0; i--) {
+          const res = getEdgeCharInSubtree(children[i], direction);
+          if (res !== null) return res;
+        }
+      } else {
+        for (let i = 0; i < children.length; i++) {
+          const res = getEdgeCharInSubtree(children[i], direction);
+          if (res !== null) return res;
+        }
+      }
+      return null;
+    }
+
+    function getAdjacentInlineChar(node, direction, editor) {
+      let cur = node;
+      while (cur && cur !== editor) {
+        let sibling = direction < 0 ? cur.previousSibling : cur.nextSibling;
+        while (sibling) {
+          const ch = getEdgeCharInSubtree(sibling, direction);
+          if (ch !== null) return ch;
+          sibling = direction < 0 ? sibling.previousSibling : sibling.nextSibling;
+        }
+        cur = cur.parentElement;
+        if (!cur || cur === editor || isAutocompleteBoundaryEl(cur)) break;
+      }
+      return '';
     }
 
     function evaluateWordAutocompleteAtCaret() {
@@ -542,12 +592,12 @@
       const fullVal = node.nodeValue || '';
       const textBefore = fullVal.slice(0, sel.anchorOffset);
       const textAfter = fullVal.slice(sel.anchorOffset);
-      if (/^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9_]/.test(textAfter)) {
+      if (/^[\p{L}\p{M}\p{N}_]/u.test(textAfter) || (!textAfter && /[\p{L}\p{M}\p{N}_]/u.test(getAdjacentInlineChar(node, 1, editor)))) {
         closeWordAutocomplete();
         return;
       }
 
-      const m = textBefore.match(/(^|[\s\u00A0(\[{.,;:¡¿"'-])([A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9_]{3,})$/);
+      const m = textBefore.match(/(^|[\s\u00A0(\[{.,;:¡¿"'-])([\p{L}\p{M}\p{N}_]{3,})$/u);
       if (!m) {
         closeWordAutocomplete();
         return;
@@ -556,6 +606,10 @@
       const prefix = m[2];
       const prefixLow = prefix.toLowerCase();
       const startOffset = sel.anchorOffset - prefix.length;
+      if (startOffset === 0 && /[\p{L}\p{M}\p{N}_]/u.test(getAdjacentInlineChar(node, -1, editor))) {
+        closeWordAutocomplete();
+        return;
+      }
 
       const { freq, canonical } = collectWordsFromActiveSheet(prefixLow);
       const candidates = [];
@@ -844,8 +898,14 @@
         const ancestor = range.commonAncestorContainer;
         const element = ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement;
         if (element?.closest('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget')) return;
+        const isWidgetEl = (el) => Boolean(el && el.nodeType === 1 && (
+          el.classList.contains('diagram-widget') ||
+          el.classList.contains('table-widget') ||
+          el.classList.contains('code-widget') ||
+          el.classList.contains('math-widget')
+        ));
         if (!sel.isCollapsed) {
-          const widgets = Array.from(editor.querySelectorAll('.diagram-widget, .table-widget, .code-widget'));
+          const widgets = Array.from(editor.querySelectorAll('.diagram-widget, .table-widget, .code-widget, .math-widget'));
           let removedAny = false;
           widgets.forEach(w => {
             if (range.intersectsNode(w)) {
@@ -855,6 +915,9 @@
           });
           if (removedAny) {
             handleLiveSheetInput();
+            if (typeof scheduleHistorySnapshot === 'function') {
+              scheduleHistorySnapshot(getActiveTab()?.id, true);
+            }
           }
         } else if (editor.contains(sel.anchorNode)) {
           let block = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentNode : sel.anchorNode;
@@ -862,26 +925,59 @@
             block = block.parentNode;
           }
 
-          if (block && block !== editor) {
+          if (block === editor && sel.anchorNode === editor) {
+            if (e.key === 'Backspace' && range.startOffset > 0) {
+              const prev = editor.childNodes[range.startOffset - 1];
+              if (isWidgetEl(prev)) {
+                e.preventDefault();
+                prev.remove();
+                handleLiveSheetInput();
+                if (typeof scheduleHistorySnapshot === 'function') {
+                  scheduleHistorySnapshot(getActiveTab()?.id, true);
+                }
+                showToast('Componente eliminado');
+                return;
+              }
+            }
+            if (e.key === 'Delete' && range.startOffset < editor.childNodes.length) {
+              const next = editor.childNodes[range.startOffset];
+              if (isWidgetEl(next)) {
+                e.preventDefault();
+                next.remove();
+                handleLiveSheetInput();
+                if (typeof scheduleHistorySnapshot === 'function') {
+                  scheduleHistorySnapshot(getActiveTab()?.id, true);
+                }
+                showToast('Componente eliminado');
+                return;
+              }
+            }
+          } else if (block && block !== editor) {
             const isAtStart = range.startOffset === 0 && (sel.anchorNode === block || sel.anchorNode === block.firstChild);
             const isBlockEmpty = (block.innerText || '').trim() === '';
 
             if (e.key === 'Backspace' && (isAtStart || isBlockEmpty)) {
               const prev = block.previousElementSibling;
-              if (prev && (prev.classList.contains('diagram-widget') || prev.classList.contains('table-widget') || prev.classList.contains('code-widget'))) {
+              if (isWidgetEl(prev)) {
                 e.preventDefault();
                 prev.remove();
                 handleLiveSheetInput();
+                if (typeof scheduleHistorySnapshot === 'function') {
+                  scheduleHistorySnapshot(getActiveTab()?.id, true);
+                }
                 showToast('Componente eliminado');
                 return;
               }
             }
             if (e.key === 'Delete') {
               const next = block.nextElementSibling;
-              if (next && (next.classList.contains('diagram-widget') || next.classList.contains('table-widget') || next.classList.contains('code-widget')) && isBlockEmpty) {
+              if (isWidgetEl(next) && isBlockEmpty) {
                 e.preventDefault();
                 next.remove();
                 handleLiveSheetInput();
+                if (typeof scheduleHistorySnapshot === 'function') {
+                  scheduleHistorySnapshot(getActiveTab()?.id, true);
+                }
                 showToast('Componente eliminado');
                 return;
               }
@@ -943,11 +1039,77 @@
       });
     }
 
+    function measureSearchLineRect(line, editor) {
+      if (!line || !Array.isArray(line.segments)) return null;
+      for (let s = 0; s < line.segments.length; s++) {
+        const seg = line.segments[s];
+        if (!seg || !seg.node || !editor.contains(seg.node)) continue;
+        if (seg.node.nodeType === 3) {
+          const widget = seg.widget || seg.node.parentElement?.closest('.math-widget');
+          if (widget) {
+            const preview = widget.querySelector('.math-preview-layer');
+            const layer = widget.querySelector('.math-search-layer');
+            if (layer && layer.offsetParent) {
+              const len = seg.node.length;
+              if (seg.offset < len) {
+                const r = document.createRange();
+                r.setStart(seg.node, seg.offset);
+                r.setEnd(seg.node, Math.min(len, seg.offset + 1));
+                const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+                if (rr && rr.height > 0) return rr;
+              }
+            }
+            const pr = (preview && preview.offsetParent ? preview : widget).getBoundingClientRect();
+            if (pr && pr.height > 0) return pr;
+          }
+          const len = seg.node.length;
+          if (seg.offset < len) {
+            const r = document.createRange();
+            r.setStart(seg.node, seg.offset);
+            r.setEnd(seg.node, Math.min(len, seg.offset + 1));
+            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+            if (rr && rr.height > 0) return rr;
+          }
+          if (len > 0) {
+            const r = document.createRange();
+            r.setStart(seg.node, Math.min(seg.offset, len));
+            r.collapse(true);
+            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+            if (rr && rr.height > 0) return rr;
+          }
+          const pe = seg.node.parentElement;
+          if (pe && pe !== editor) {
+            const pr = pe.getBoundingClientRect();
+            if (pr && pr.height > 0) return pr;
+          }
+        } else if (seg.node.nodeType === 1) {
+          const child = seg.node.childNodes[seg.offset];
+          if (child && child.nodeType === 1) {
+            const cr = child.getClientRects()[0] || child.getBoundingClientRect();
+            if (cr && cr.height > 0) return cr;
+          }
+          try {
+            const r = document.createRange();
+            r.setStart(seg.node, Math.min(seg.offset, seg.node.childNodes.length));
+            r.collapse(true);
+            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
+            if (rr && rr.height > 0) return rr;
+          } catch (e) {}
+          if (seg.node !== editor) {
+            const pr = seg.node.getBoundingClientRect();
+            if (pr && pr.height > 0) return pr;
+          }
+        }
+      }
+      return null;
+    }
+
     function updateLineNumbersGutter() {
       const gutter = document.getElementById('lineNumbersGutter');
       const editor = document.getElementById('liveSheetEditor');
       const wrap = document.getElementById('sheetScrollWrapper');
       if (!gutter || !editor || !wrap) return;
+      if (!appState.showLineNumbers || gutter.classList.contains('hidden')) return;
 
       const cs = getComputedStyle(editor);
       const padTop = parseFloat(cs.paddingTop) || 12;
@@ -957,37 +1119,57 @@
         rowH = Math.round(fontSize * 1.55);
       }
 
+      const lines = (typeof collectSearchLines === 'function')
+        ? collectSearchLines(editor)
+        : [{ text: '', segments: [] }];
+      const totalLines = Math.max(1, lines.length);
+      const digits = String(totalLines).length;
+      const gutterWidthPx = digits >= 3 ? Math.max(38, digits * 9 + 14) : 0;
+      if (gutterWidthPx) {
+        gutter.style.setProperty('width', `${gutterWidthPx}px`, 'important');
+        gutter.style.setProperty('min-width', `${gutterWidthPx}px`, 'important');
+      } else {
+        gutter.style.removeProperty('width');
+        gutter.style.removeProperty('min-width');
+      }
+
       const editorTop = editor.getBoundingClientRect().top;
-      let maxBottom = 0;
+      const placed = [];
+      let itemsHtml = '';
+      let maxItemBottom = padTop + rowH;
 
-      Array.from(editor.childNodes).forEach(node => {
-        if (node.nodeType === 3) {
-          if (!(node.nodeValue || '').trim()) return;
-          const r = document.createRange();
-          r.selectNodeContents(node);
-          const rect = r.getBoundingClientRect();
-          if (rect.height > 0) {
-            maxBottom = Math.max(maxBottom, rect.bottom - editorTop - padTop);
-          }
-        } else if (node.nodeType === 1) {
-          const rect = node.getBoundingClientRect();
-          if (rect.height > 0) {
-            maxBottom = Math.max(maxBottom, rect.bottom - editorTop - padTop);
-          }
+      for (let i = 0; i < totalLines; i++) {
+        const line = lines[i];
+        const rect = measureSearchLineRect(line, editor);
+        let topPx;
+        let itemH;
+        if (rect && rect.height > 0) {
+          topPx = Math.round(rect.top - editorTop);
+          itemH = Math.max(Math.round(rowH * 0.7), Math.round(rect.height));
+        } else if (i === 0) {
+          topPx = Math.round(padTop);
+          itemH = Math.round(rowH);
+        } else {
+          continue;
         }
-      });
+        const overlapsRow = placed.some(p => Math.abs(topPx - p.top) < Math.max(6, Math.round(Math.min(p.h, itemH) * 0.55)));
+        if (overlapsRow) continue;
+        placed.push({ top: topPx, h: itemH });
+        maxItemBottom = Math.max(maxItemBottom, topPx + itemH);
+        itemsHtml += `<div class="gutter-num-item" data-line="${i + 1}" style="top:${topPx}px;height:${itemH}px;line-height:${itemH}px;">${i + 1}</div>`;
+      }
 
-      const totalRows = Math.max(1, Math.ceil((maxBottom - 2) / rowH));
-      const trackHeight = Math.max(editor.scrollHeight, Math.ceil(padTop + totalRows * rowH + 24));
+      if (!placed.length) {
+        const fallbackTop = Math.round(padTop);
+        const fallbackH = Math.round(rowH);
+        itemsHtml = `<div class="gutter-num-item" data-line="1" style="top:${fallbackTop}px;height:${fallbackH}px;line-height:${fallbackH}px;">1</div>`;
+        maxItemBottom = fallbackTop + fallbackH;
+      }
 
-      const sig = `${totalRows}|${Math.round(padTop)}|${Math.round(rowH)}|${trackHeight}`;
+      const trackHeight = Math.max(editor.scrollHeight, Math.ceil(maxItemBottom + 24));
+      const sig = `${gutterWidthPx}|${trackHeight}|${itemsHtml}`;
       if (gutter._lastSig !== sig) {
         gutter._lastSig = sig;
-        let itemsHtml = '';
-        for (let i = 0; i < totalRows; i++) {
-          const topPx = Math.round(padTop + i * rowH);
-          itemsHtml += `<div class="gutter-num-item" style="top:${topPx}px;height:${rowH}px;line-height:${rowH}px;">${i + 1}</div>`;
-        }
         gutter.innerHTML = `<div style="position:relative;height:${trackHeight}px;width:100%;">${itemsHtml}</div>`;
       }
       gutter.scrollTop = wrap.scrollTop;
@@ -1539,6 +1721,9 @@
       if (gutter) {
         gutter.style.fontSize = `${computedPx}px`;
         gutter.classList.toggle('hidden', !appState.showLineNumbers);
+        if (appState.showLineNumbers && typeof updateLineNumbersGutter === 'function') {
+          updateLineNumbersGutter();
+        }
       }
       if (statusBar) {
         statusBar.classList.toggle('hidden', !appState.showStatusBar);
@@ -1549,7 +1734,9 @@
       document.getElementById('menuCheckStatus').textContent = appState.showStatusBar ? '✓' : '';
       document.getElementById('menuCheckDarkMode').textContent = appState.darkMode ? '✓' : '';
 
-      document.getElementById('statusWrapLabel').textContent = (appState.lang === 'en' ? `Word wrap: ${appState.wordWrap ? 'On' : 'Off'}` : (appState.lang === 'en' ? `Word wrap: ${appState.wordWrap ? 'On' : 'Off'}` : `Ajuste de línea: ${appState.wordWrap ? 'Sí' : 'No'}`));
+      document.getElementById('statusWrapLabel').textContent = appState.lang === 'en'
+        ? `Word wrap: ${appState.wordWrap ? 'On' : 'Off'}`
+        : `Ajuste de línea: ${appState.wordWrap ? 'Sí' : 'No'}`;
       document.getElementById('statusZoomLabel').textContent = `${appState.zoomPercent}%`;
     }
 
@@ -1586,16 +1773,20 @@
     }
 
     function copySelectionOrAll() {
-      const sel = window.getSelection();
-      const text = (sel && sel.toString()) ? sel.toString() : getPlainTextFromEditor();
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text);
-        } else {
-          document.execCommand('copy');
-        }
-      } catch (e) {}
-      showToast('✓ Copiado al portapapeles');
+      const ae = document.activeElement;
+      const inEditorTextInput = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT') && ae.closest('#liveSheetEditor, #splitSheetEditor');
+      let text = '';
+      if (inEditorTextInput && typeof ae.selectionStart === 'number' && ae.selectionStart !== ae.selectionEnd) {
+        text = ae.value.slice(ae.selectionStart, ae.selectionEnd);
+      } else {
+        const sel = window.getSelection();
+        text = (sel && sel.toString()) ? sel.toString() : getPlainTextFromEditor();
+      }
+      Promise.resolve(writeTextToSystemClipboard(text)).then(() => {
+        showToast(typeof t === 'function' ? t('✓ Copiado al portapapeles', '✓ Copied to clipboard') : '✓ Copiado al portapapeles');
+      }, () => {
+        showToast(typeof t === 'function' ? t('No se pudo copiar al portapapeles', 'Could not copy to clipboard') : 'No se pudo copiar al portapapeles');
+      });
     }
 
     function selectAllText() {
@@ -1610,16 +1801,135 @@
       updateCursorMetrics();
     }
 
+    let lastFocusedEditorTextarea = null;
+    document.addEventListener('focusin', (e) => {
+      const tgt = e.target;
+      if (tgt && tgt.tagName === 'TEXTAREA' && tgt.closest('#liveSheetEditor, #splitSheetEditor')) {
+        lastFocusedEditorTextarea = tgt;
+      } else if (tgt && tgt.isContentEditable && tgt.closest('#liveSheetEditor, #splitSheetEditor')) {
+        lastFocusedEditorTextarea = null;
+      }
+    }, true);
+
     function transformSelectionCase(mode) {
-      const sel = window.getSelection();
-      if (!sel || !sel.toString()) {
+      const editor = getActiveEditor();
+      const ae = document.activeElement;
+      let targetTextarea = (ae && ae.tagName === 'TEXTAREA' && ae.closest('#liveSheetEditor, #splitSheetEditor') && ae.selectionStart !== ae.selectionEnd)
+        ? ae
+        : null;
+
+      let sel = window.getSelection();
+      const hasLiveEditorSelection = Boolean(
+        editor && sel && sel.rangeCount > 0 && !sel.isCollapsed && sel.toString() && editor.contains(sel.anchorNode)
+      );
+
+      if (!targetTextarea && !hasLiveEditorSelection && lastFocusedEditorTextarea &&
+          lastFocusedEditorTextarea.isConnected &&
+          lastFocusedEditorTextarea.closest('#liveSheetEditor, #splitSheetEditor') &&
+          lastFocusedEditorTextarea.selectionStart !== lastFocusedEditorTextarea.selectionEnd) {
+        targetTextarea = lastFocusedEditorTextarea;
+      }
+
+      if (targetTextarea) {
+        const start = targetTextarea.selectionStart;
+        const end = targetTextarea.selectionEnd;
+        const selected = targetTextarea.value.slice(start, end);
+        if (!selected) {
+          showToast('Seleccioná texto primero para cambiar mayúsculas/minúsculas');
+          return;
+        }
+        const hostEditor = targetTextarea.closest('#liveSheetEditor, #splitSheetEditor');
+        if (hostEditor && typeof selectEditingPane === 'function') {
+          selectEditingPane(hostEditor.id === 'splitSheetEditor');
+        }
+        const activeTab = getActiveTab();
+        if (activeTab && hostEditor) {
+          if (typeof flushPendingHistory === 'function') flushPendingHistory(activeTab.id);
+          if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(activeTab.id, hostEditor.innerHTML);
+        }
+        const converted = mode === 'upper' ? selected.toUpperCase() : selected.toLowerCase();
+        targetTextarea.focus();
+        targetTextarea.setRangeText(converted, start, end, 'select');
+        targetTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+        if (activeTab && typeof scheduleHistorySnapshot === 'function') {
+          scheduleHistorySnapshot(activeTab.id, true);
+        }
+        return;
+      }
+
+      if (!hasLiveEditorSelection) {
+        restoreSavedSelection();
+        sel = window.getSelection();
+      }
+      const activeEditor = getActiveEditor();
+      if (!activeEditor || !sel || sel.rangeCount === 0 || sel.isCollapsed || !sel.toString() || !activeEditor.contains(sel.anchorNode)) {
         showToast('Seleccioná texto primero para cambiar mayúsculas/minúsculas');
         return;
       }
-      const converted = mode === 'upper' ? sel.toString().toUpperCase() : sel.toString().toLowerCase();
-      document.execCommand('insertText', false, converted);
+
+      const range = sel.getRangeAt(0);
+      const targets = [];
+      if (range.startContainer === range.endContainer && range.startContainer.nodeType === Node.TEXT_NODE) {
+        const tn = range.startContainer;
+        const ce = tn.parentElement?.closest('[contenteditable]');
+        if (ce && ce.getAttribute('contenteditable') !== 'false') {
+          targets.push({ node: tn, start: range.startOffset, end: range.endOffset });
+        }
+      } else {
+        const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT);
+        let cur = walker.currentNode;
+        while (cur) {
+          if (cur.nodeType === Node.TEXT_NODE && cur.length > 0 && range.intersectsNode(cur)) {
+            const parent = cur.parentElement;
+            const ce = parent?.closest('[contenteditable]');
+            const blocked = parent?.closest('button, select, input, textarea, script, style, .math-source-editor, .code-highlight-layer');
+            if (ce && ce.getAttribute('contenteditable') !== 'false' && !blocked) {
+              const s = cur === range.startContainer ? range.startOffset : 0;
+              const e = cur === range.endContainer ? range.endOffset : cur.length;
+              if (e > s) targets.push({ node: cur, start: s, end: e });
+            }
+          }
+          cur = walker.nextNode();
+        }
+      }
+
+      if (!targets.length) {
+        showToast('Seleccioná texto primero para cambiar mayúsculas/minúsculas');
+        return;
+      }
+
+      const activeTab = getActiveTab();
+      if (activeTab) {
+        if (typeof flushPendingHistory === 'function') flushPendingHistory(activeTab.id);
+        if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(activeTab.id, activeEditor.innerHTML);
+      }
+
+      let lastConvertedLen = 0;
+      targets.forEach((entry, idx) => {
+        const piece = entry.node.nodeValue.slice(entry.start, entry.end);
+        const converted = mode === 'upper' ? piece.toUpperCase() : piece.toLowerCase();
+        entry.node.replaceData(entry.start, entry.end - entry.start, converted);
+        if (idx === targets.length - 1) {
+          lastConvertedLen = converted.length;
+        }
+      });
+
+      try {
+        const newRange = document.createRange();
+        const first = targets[0];
+        const last = targets[targets.length - 1];
+        newRange.setStart(first.node, Math.min(first.start, first.node.length));
+        newRange.setEnd(last.node, Math.min(last.start + lastConvertedLen, last.node.length));
+        sel.removeAllRanges();
+        sel.addRange(newRange);
+      } catch (e) {}
+
+      saveCurrentSelection();
       persistShapeTextIfActive();
-      handleLiveSheetInput();
+      handleLiveSheetInput(true);
+      if (activeTab && typeof scheduleHistorySnapshot === 'function') {
+        scheduleHistorySnapshot(activeTab.id, true);
+      }
     }
 
     function toggleWordWrap() {

@@ -222,5 +222,117 @@ module.exports = async ({ run, key, reload }) => {
     await reload();
     assert.equal(await run(() => getActiveEditor().querySelector('textarea')?.value), 'const valor = 3;');
   });
+  await check('Menciones al renombrar pestaña', async () => {
+    const updatedChip = await run(() => {
+      createNewTab();
+      const target = getActiveTab();
+      target.title = 'destino.txt';
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = `<div>Ir a <span class="tab-mention-chip" contenteditable="false" data-target-tab-id="${target.id}" onclick="openMentionedTab('${target.id}')">@destino.txt</span></div>`;
+      handleLiveSheetInput(true);
+      const sourceTab = getActiveTab();
+      appState.renamingTabId = target.id;
+      document.getElementById('renameTabInput').value = 'nuevo-destino.md';
+      confirmRenameTab();
+      appState.renamingTabId = null;
+      switchTab(sourceTab.id);
+      return getActiveEditor().querySelector('.tab-mention-chip')?.textContent || '';
+    });
+    assert.equal(updatedChip, '@nuevo-destino.md');
+  });
+  await check('Borrar math-widget con Backspace y deshacer', async () => {
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertMathWidgetInSheet('x^2', 'math');
+      const div = ed.querySelector('.math-widget').nextElementSibling;
+      editTestCaret(div, 0);
+      scheduleHistorySnapshot(getActiveTab().id, true);
+    });
+    await key('Backspace');
+    assert.equal(await run(() => getActiveEditor().querySelectorAll('.math-widget').length), 0);
+    await key('Z', ['control']);
+    assert.equal(await run(() => getActiveEditor().querySelectorAll('.math-widget').length), 1);
+  });
+  await check('Insertar tabla usa caret guardado tras perder foco', async () => {
+    const tableOrder = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div>uno</div><div>dos</div><div>tres</div>';
+      ed.focus();
+      editTestCaret(ed.children[1].firstChild, 3);
+      saveCurrentSelection();
+      document.body.focus();
+      insertTableInSheet();
+      return Array.from(ed.children).map(el => el.classList.contains('table-widget') ? 'TABLE' : el.textContent);
+    });
+    assert.equal(tableOrder.includes('TABLE'), true);
+    assert.ok(tableOrder.indexOf('TABLE') > tableOrder.indexOf('uno'));
+  });
+  await check('Autocompletado Unicode y resguardo multi-nodo', async () => {
+    const acResult = await run(() => {
+      appState.wordAutocomplete = true;
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div>niño</div><div>niñ</div>';
+      ed.focus();
+      editTestCaret(ed.children[1].firstChild, 3);
+      evaluateWordAutocompleteAtCaret();
+      const unicodeOpen = wordAcState.open;
+      const unicodeItems = [...wordAcState.items];
+      ed.innerHTML = '<div>Javier ierno</div><div><b>Jav</b>ier</div>';
+      const ierNode = ed.children[1].lastChild;
+      editTestCaret(ierNode, 3);
+      evaluateWordAutocompleteAtCaret();
+      const splitNodeBlocked = !wordAcState.open;
+      closeWordAutocomplete();
+      return { unicodeOpen, unicodeItems, splitNodeBlocked };
+    });
+    assert.equal(acResult.unicodeOpen, true);
+    assert.ok(acResult.unicodeItems.includes('niño'));
+    assert.equal(acResult.splitNodeBlocked, true);
+  });
+  await check('Mayúsculas preserva formato HTML y funciona en bloque de código', async () => {
+    const caseRes = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div><b>hola</b> <i>mundo</i></div>';
+      ed.focus();
+      const bText = ed.querySelector('b').firstChild;
+      const iText = ed.querySelector('i').firstChild;
+      const r = document.createRange();
+      r.setStart(bText, 2);
+      r.setEnd(iText, 4);
+      const sel = getSelection();
+      sel.removeAllRanges();
+      sel.addRange(r);
+      saveCurrentSelection();
+      transformSelectionCase('upper');
+      const upperHtml = ed.firstElementChild.innerHTML;
+      undoEdit();
+      const undoneHtml = ed.firstElementChild.innerHTML;
+
+      createNewTab();
+      insertCodeWidgetWithLang('javascript');
+      const ed2 = getActiveEditor();
+      const ta = ed2.querySelector('.code-widget textarea.code-input-layer');
+      ta.value = 'const foo = 1;';
+      ta.dispatchEvent(new Event('input', { bubbles: true }));
+      ta.focus();
+      ta.setSelectionRange(6, 9);
+      document.body.focus();
+      transformSelectionCase('upper');
+      const codeUpper = ed2.querySelector('.code-widget textarea.code-input-layer').value;
+      undoEdit();
+      const codeUndone = ed2.querySelector('.code-widget textarea.code-input-layer').value;
+      return { upperHtml, undoneHtml, codeUpper, codeUndone };
+    });
+    assert.equal(caseRes.upperHtml, '<b>hoLA</b> <i>MUNDo</i>');
+    assert.equal(caseRes.undoneHtml, '<b>hola</b> <i>mundo</i>');
+    assert.equal(caseRes.codeUpper, 'const FOO = 1;');
+    assert.equal(caseRes.codeUndone, 'const foo = 1;');
+  });
   assert.deepEqual(errors, []);
 };

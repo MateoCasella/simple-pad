@@ -129,4 +129,33 @@ module.exports = async function testJsonAndScience({ run, reload, key }) {
   });
   assert.deepEqual(crossFeature, {independent: true, restored: 'anterior', matchedPath: '$.result.estado',
     originalStatus: 'modified', stillEdited: true});
+
+  const scienceBalanced = await run(() => {
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.focus();
+    insertMathWidgetInSheet('', 'physics');
+    const physToast = document.getElementById('notepadToastText').textContent;
+    const widget = ed.querySelector('.math-widget');
+    const ta = widget.querySelector('textarea.math-input-layer');
+    ta.value = '\\matrix{\\frac{1}{2}, \\vec{x}; 0, 1}\n\\ce{SO4^{2-}}\n\\sum_{a_{1}}^{b_{2}}\nx^{\\frac{1}{2}}';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const preview = widget.querySelector('.math-preview-area');
+    return {
+      physToast,
+      hasMatrix: Boolean(preview.querySelector('.math-matrix')),
+      matrixHasFrac: Boolean(preview.querySelector('.math-matrix .math-frac')),
+      matrixHasVec: Boolean(preview.querySelector('.math-matrix .math-vec')),
+      hasRawBraces: /[{}]/.test(preview.textContent),
+      supFrac: Boolean(preview.querySelector('sup .math-frac')),
+      hasCeChargeSup: [...preview.querySelectorAll('sup')].some(el => el.textContent === '2-')
+    };
+  });
+  assert.match(scienceBalanced.physToast, /física/i);
+  assert.equal(scienceBalanced.hasMatrix, true);
+  assert.equal(scienceBalanced.matrixHasFrac, true);
+  assert.equal(scienceBalanced.matrixHasVec, true);
+  assert.equal(scienceBalanced.hasRawBraces, false);
+  assert.equal(scienceBalanced.supFrac, true);
+  assert.equal(scienceBalanced.hasCeChargeSup, true);
 };

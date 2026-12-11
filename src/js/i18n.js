@@ -21,9 +21,13 @@
         'Guardar solo texto (.TXT)': 'Save plain text (.TXT)',
         'Guardar con formato (.MD)': 'Save formatted (.MD)',
         'Exportar como PDF limpio...': 'Export clean PDF...',
+        'Guardar con formato (.HTML)': 'Save formatted (.HTML)',
         'Exportar HTML (.HTML)': 'Export HTML (.HTML)',
+        'Exportar sesión de pestañas (.JSON)': 'Export tab session (.JSON)',
         'Respaldo completo (.JSON)': 'Full backup (.JSON)',
+        'Papelera (.txt borrados)': 'Recycle Bin (deleted notes)',
         'Papelera de reciclaje': 'Recycle Bin',
+        'Borrar / Cerrar pestaña': 'Delete / Close tab',
         'Cerrar pestaña actual': 'Close current tab',
         '15 días': '15 days',
 
@@ -37,9 +41,12 @@
         'Buscar en todas las pestañas': 'Search all tabs',
 
         // Menu Formato
+        'Ajuste de línea (Word Wrap)': 'Word Wrap',
         'Ajuste de línea': 'Word wrap',
         'Autocompletado de palabras': 'Word autocomplete',
         'Autocorrector ortográfico': 'Spellcheck & autocorrect',
+        'Convertir selección a MAYÚSCULAS': 'Convert selection to UPPERCASE',
+        'Convertir selección a minúsculas': 'Convert selection to lowercase',
         'Convertir a MAYÚSCULAS': 'Convert to UPPERCASE',
         'Convertir a minúsculas': 'Convert to lowercase',
         'Estilo visual': 'Visual style',
@@ -85,13 +92,18 @@
         'Bloque de química': 'Chemistry block',
         'Bloque de código': 'Code block',
 
-        // Find & Replace & Context Menus
+        // Find & Replace & Context Menus & Split / Rename
         'Resaltar palabra': 'Highlight match',
         'Resaltado múltiple': 'Multi-highlight',
         'Reemplazar': 'Replace',
         'Todos': 'All',
         'Renombrar pestaña': 'Rename tab',
+        'Renombrar Pestaña': 'Rename Tab',
+        'Cancelar': 'Cancel',
+        'Guardar': 'Save',
+        'Derecha:': 'Right:',
         'Abrir en vista dividida': 'Open in split view',
+        'Enviar a Papelera (15 días)': 'Send to Recycle Bin (15 days)',
         'Cerrar pestaña': 'Close tab',
 
         // Modals
@@ -111,6 +123,7 @@
 
         // Token calculator popover
         'Tokens estimados': 'Estimated tokens',
+        'En selección': 'In selection',
         'Compañía:': 'Provider:',
         'Palabras': 'Words',
         'Caracteres': 'Characters',
@@ -125,12 +138,36 @@
         'Nombre': 'Name',
         'Fecha de eliminación': 'Date deleted',
         'Vence en': 'Expires in',
-        'Tamaño': 'Size',
         'Retención automática: 15 días': 'Auto-retention: 15 days',
         'La papelera está vacía': 'Recycle Bin is empty',
 
         // Global search & Shortcuts modal
+        'Escribí para buscar en tus pestañas abiertas': 'Type to search across your open tabs',
+        'Clic en un resultado para saltar al archivo': 'Click a result to jump to the file',
+        'Guía de comandos de teclado': 'Keyboard shortcuts guide',
         'Guía de atajos de teclado': 'Keyboard shortcuts guide',
+        'Pestañas y archivos': 'Tabs & files',
+        'Nueva pestaña (.txt)': 'New tab (.txt)',
+        'Abrir archivo local (.txt, .md, .json)': 'Open local file (.txt, .md, .json)',
+        'Guardar pestaña actual como .TXT': 'Save current tab as .TXT',
+        'Cerrar pestaña (envía a Papelera 15 días)': 'Close tab (sends to 15-day Recycle Bin)',
+        'Búsqueda y vista': 'Search & view',
+        'Buscar en la hoja actual': 'Find in current sheet',
+        'Buscar y reemplazar en la hoja actual': 'Find & replace in current sheet',
+        'Alternar vista dividida (Split View)': 'Toggle split view',
+        'Alternar modo oscuro / claro': 'Toggle dark / light mode',
+        'Edición, formato y pizarra de diagramas': 'Editing, formatting & diagram board',
+        'Negrita / Cursiva / Subrayado en texto o figuras': 'Bold / Italic / Underline in text or shapes',
+        'Subnivel / subir nivel en listas (1. → a. → i.)': 'Indent / outdent list levels (1. → a. → i.)',
+        'Copiar / Cortar / Pegar (texto, figuras, tablas o pizarra)': 'Copy / Cut / Paste (text, shapes, tables or board)',
+        'Deshacer / Rehacer': 'Undo / Redo',
+        'Eliminar figura, conexión o pizarra seleccionada': 'Delete selected shape, connector or board',
+        'Supr / Backspace': 'Del / Backspace',
+        'Cerrar buscador, menú o ventana activa': 'Close search, menu or active modal',
+        'Dentro de tablas': 'Inside tables',
+        'Saltar a celda siguiente / anterior (crea fila al final)': 'Move to next / previous cell (adds row at end)',
+        'Agregar / eliminar fila': 'Add / delete row',
+        'Agregar / eliminar columna': 'Add / delete column',
         'Solo vista': 'Preview',
         'Editar': 'Edit',
         'Símbolos': 'Symbols',
@@ -142,7 +179,7 @@
     const I18N_REVERSE_ES = {};
     Object.keys(I18N_TEXT_MAP.en).forEach(esKey => {
       const enVal = I18N_TEXT_MAP.en[esKey].replace(/<[^>]+>/g, '');
-      I18N_REVERSE_ES[enVal] = esKey;
+      if (!I18N_REVERSE_ES[enVal]) I18N_REVERSE_ES[enVal] = esKey;
     });
 
     function t(esStr, enStr) {
@@ -181,13 +218,13 @@
       const containers = [
         '#menuArchivo', '#menuEdicion', '#menuFormato', '#menuVer', '#menuAyuda', '#aboutDialog', '#sessionSaveWarning',
         '#menuTextFormats', '#menuListTypes', '#menuInsertWidgets',
-        '#findHighlightMenu', '#tabContextMenu', '#scienceCommandsModal',
+        '#menuFindHighlight', '#tabContextMenu', '#splitPaneContainer', '#renameTabModal', '#scienceCommandsModal',
         '#tokenCalculatorPopover', '#findReplaceBar', '#trashModal', '#globalSearchModal', '#shortcutsGuideModal'
       ];
       containers.forEach(sel => {
         const root = document.querySelector(sel);
         if (!root) return;
-        root.querySelectorAll('span, div, button, th, label, kbd').forEach(el => {
+        root.querySelectorAll('span, div, button, th, label, kbd, h2, h3, p').forEach(el => {
           // Only leaf text elements (no child elements)
           if (el.children.length > 0) return;
           const raw = (el.textContent || '').trim();
@@ -209,10 +246,12 @@
       });
 
       // Translate placeholders
-      const editor = document.getElementById('liveSheetEditor');
-      if (editor) {
-        editor.setAttribute('data-placeholder', lang === 'en' ? 'Write your notes here...' : 'Escribí acá tus notas...');
+      for (const edId of ['liveSheetEditor', 'splitSheetEditor']) {
+        const ed = document.getElementById(edId);
+        if (ed) ed.setAttribute('data-placeholder', lang === 'en' ? 'Write your notes here...' : 'Escribí acá tus notas...');
       }
+      const renameInput = document.getElementById('renameTabInput');
+      if (renameInput) renameInput.placeholder = lang === 'en' ? 'File name (e.g. notes.txt)' : 'Nombre del archivo (ej. notas.txt)';
       const findInput = document.getElementById('findInput');
       if (findInput) findInput.placeholder = lang === 'en' ? 'Find...' : 'Buscar...';
       const replaceInput = document.getElementById('replaceInput');
@@ -224,7 +263,7 @@
 
       // Translate status bar wrap label & metrics
       if (typeof updateCursorMetrics === 'function') updateCursorMetrics();
-      if (typeof applyZoomAndViewSettings === 'function') applyZoomAndViewSettings();
+      if (typeof applyVisualPreferences === 'function') applyVisualPreferences();
       const wrapStatus = document.getElementById('statusWrapLabel') || document.getElementById('statusWordWrap');
       if (wrapStatus) {
         wrapStatus.textContent = lang === 'en'
@@ -233,8 +272,11 @@
       }
       if (typeof renderTabsStrip === 'function') renderTabsStrip();
       renderInlineCommandsDocs();
-      if (typeof mountAllMathWidgetsInEditor === 'function') mountAllMathWidgetsInEditor(document.getElementById('liveSheetEditor'));
-      if (typeof renderTrashModal === 'function') renderTrashModal();
+      if (typeof mountAllMathWidgetsInEditor === 'function') {
+        mountAllMathWidgetsInEditor(document.getElementById('liveSheetEditor'));
+        mountAllMathWidgetsInEditor(document.getElementById('splitSheetEditor'));
+      }
+      if (typeof renderTrashList === 'function') renderTrashList();
 
       saveTabsToStorage();
       if (!silent) {

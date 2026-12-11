@@ -9,6 +9,10 @@ contextBridge.exposeInMainWorld('simplePadDesktop', {
   version: versionArgument?.slice(versionPrefix.length) || null,
   openFile: () => ipcRenderer.invoke('dialog:openFile'),
   saveFile: (opts) => ipcRenderer.invoke('dialog:saveFile', opts),
+  onOpenFile: callback => {
+    ipcRenderer.on('file:open', (_event, file) => callback(file));
+    ipcRenderer.send('file:openReady');
+  },
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggleMaximize'),
   close: () => ipcRenderer.send('window:close')

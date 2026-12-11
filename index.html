@@ -18,7 +18,20 @@
     .exported-note pre { padding: .6em; border: 1px solid #cbd5e1; white-space: pre-wrap; }
     .exported-note ul, .exported-note ol { padding-left: 2em; }
     .exported-note ul { list-style: disc; }
+    .exported-note ul.list-disc-style { list-style-type: disc; }
+    .exported-note ul.list-circle-style { list-style-type: circle; }
+    .exported-note ul.list-square-style { list-style-type: square; }
+    .exported-note ul.list-dash-style { list-style-type: '– '; }
     .exported-note ol { list-style: decimal; }
+    .exported-note ol.list-decimal-style { list-style-type: decimal; }
+    .exported-note ol.list-alpha-style { list-style-type: lower-alpha; }
+    .exported-note ol.list-roman-style { list-style-type: lower-roman; }
+    .exported-note ol ol { list-style-type: lower-alpha; }
+    .exported-note ol ol ol { list-style-type: lower-roman; }
+    .exported-note ol ol ol ol { list-style-type: decimal; }
+    .exported-note ul ul { list-style-type: circle; }
+    .exported-note ul ul ul { list-style-type: square; }
+    .exported-note ul ul ul ul { list-style-type: '– '; }
     .exported-note .diagram-export { display: block; max-width: 100%; height: auto; break-inside: avoid; }
     .exported-note .diagram-connector-line { stroke: #475569; stroke-width: 2; }
     .exported-note .diagram-card-bg { fill: white; }
@@ -652,7 +665,7 @@
         </button>
       </div>
       <div id="splitScrollWrapper" class="flex-1 overflow-auto">
-        <div id="splitSheetEditor" contenteditable="true" spellcheck="true" oninput="handleLiveSheetInput()" onclick="updateCursorMetrics()" onkeyup="updateCursorMetrics(); if (cmdPaletteState.open &amp;&amp; !['ArrowDown','ArrowUp','Enter','Tab','Shift','Control','Alt','Meta'].includes(event.key)) evaluateCommandPaletteAtCaret();" onmouseup="updateCursorMetrics()" onkeydown="handleEditorKeyDown(event)" onpaste="handleEditorPaste(event)" class="text-slate-900 dark:text-zinc-100 select-text" style="font-size: 17px;"></div>
+        <div id="splitSheetEditor" contenteditable="true" spellcheck="true" data-placeholder="Escribí acá tus notas..." oninput="handleLiveSheetInput()" onclick="updateCursorMetrics()" onkeyup="updateCursorMetrics(); if (cmdPaletteState.open &amp;&amp; !['ArrowDown','ArrowUp','Enter','Tab','Shift','Control','Alt','Meta'].includes(event.key)) evaluateCommandPaletteAtCaret();" onmouseup="updateCursorMetrics()" onkeydown="handleEditorKeyDown(event)" onpaste="handleEditorPaste(event)" class="text-slate-900 dark:text-zinc-100 select-text" style="font-size: 17px;"></div>
       </div>
     </div>
   </main>
@@ -1171,7 +1184,7 @@
   </dialog>
 
   <!-- TOAST -->
-  <div id="notepadToast" class="fixed bottom-9 right-4 z-50 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium shadow-lg font-mono">
+  <div id="notepadToast" class="hidden fixed bottom-9 right-4 z-50 px-3.5 py-2 rounded-lg bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium shadow-lg font-mono">
     <span id="notepadToastText">Nueva pestaña creada</span>
   </div>
 

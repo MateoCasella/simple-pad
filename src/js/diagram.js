@@ -57,7 +57,8 @@
       const tab = getActiveTab();
       if (editor && tab) {
         tab.html = editor.innerHTML;
-        saveTabsToStorage();
+        if (typeof scheduleSaveTabsToStorage === 'function') scheduleSaveTabsToStorage();
+        else saveTabsToStorage();
       }
     }
 
@@ -112,7 +113,8 @@
       if (!svg) return;
       const diagId = widget.getAttribute('data-diagram-id');
       const rt = getDiagramRuntime(diagId);
-      const markerId = `arrow-${diagId}`;
+      const paneSuffix = widget.closest('#splitSheetEditor') ? '-s' : '-l';
+      const markerId = `arrow-${diagId}${paneSuffix}`;
 
       let svgHtml = `
         <defs>
@@ -200,6 +202,7 @@
       const textEl = shapeEl ? shapeEl.querySelector('.diagram-shape-text') : null;
       if (textEl) {
         textEl.setAttribute('contenteditable', 'true');
+        textEl.spellcheck = typeof shouldUseNativeSpellcheck === 'function' ? shouldUseNativeSpellcheck() : false;
         appState.activeShapeContext = { diagId, shapeId, textEl };
         textEl.focus();
         const range = document.createRange();
@@ -273,22 +276,74 @@
       return lines.join('\n');
     }
 
-    function writeTextToSystemClipboard(text) {
+    function fallbackExecCopy(text) {
+      const prevFocus = document.activeElement;
+      const sel = window.getSelection();
+      const savedRanges = [];
+      if (sel) {
+        for (let i = 0; i < sel.rangeCount; i++) savedRanges.push(sel.getRangeAt(i).cloneRange());
+      }
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      ta.style.top = '-9999px';
+      document.body.appendChild(ta);
+      let ok = false;
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).catch(() => {});
-        }
-      } catch (e) {}
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
         ta.select();
-        document.execCommand('copy');
+        ta.setSelectionRange(0, ta.value.length);
+        ok = document.execCommand('copy');
+      } finally {
         ta.remove();
-      } catch (e) {}
+        if (sel) {
+          sel.removeAllRanges();
+          for (const r of savedRanges) {
+            try { sel.addRange(r); } catch (_) {}
+          }
+        }
+        if (prevFocus && prevFocus !== document.body && document.contains(prevFocus)) {
+          try { prevFocus.focus({ preventScroll: true }); } catch (_) {}
+        }
+      }
+      if (!ok) throw new Error('Clipboard copy failed');
+    }
+
+    function writeTextToSystemClipboard(text) {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          return Promise.resolve(navigator.clipboard.writeText(text)).catch(() => {
+            fallbackExecCopy(text);
+          });
+        } catch (_) {
+          try {
+            fallbackExecCopy(text);
+            return Promise.resolve();
+          } catch (err) {
+            return Promise.reject(err);
+          }
+        }
+      }
+      try {
+        fallbackExecCopy(text);
+        return Promise.resolve();
+      } catch (err) {
+        return Promise.reject(err);
+      }
+    }
+
+    function flashCopyButton(btnEl, successHtml, duration = 1400) {
+      if (!btnEl) return;
+      if (!btnEl.dataset.origHtml) btnEl.dataset.origHtml = btnEl.innerHTML;
+      if (btnEl._flashTimer) clearTimeout(btnEl._flashTimer);
+      btnEl.innerHTML = successHtml;
+      btnEl._flashTimer = setTimeout(() => {
+        btnEl._flashTimer = null;
+        if (document.body.contains(btnEl) && btnEl.dataset.origHtml !== undefined) {
+          btnEl.innerHTML = btnEl.dataset.origHtml;
+        }
+      }, duration);
     }
 
     function copyDiagramWidget(diagId, btnEl) {
@@ -303,14 +358,14 @@
         state: JSON.parse(JSON.stringify(stateObj)),
         plainText
       };
-      writeTextToSystemClipboard(plainText);
-      if (btnEl) {
-        const origHtml = btnEl.innerHTML;
-        btnEl.innerHTML = '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
-        setTimeout(() => {
-          if (document.body.contains(btnEl)) btnEl.innerHTML = origHtml;
-        }, 1400);
-      }
+      Promise.resolve(writeTextToSystemClipboard(plainText)).catch(() => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
+      flashCopyButton(
+        btnEl,
+        '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+        1400
+      );
       showToast('✓ Pizarra copiada (usá Ctrl+V en la hoja o el botón Pegar copia)');
     }
 
@@ -499,8 +554,9 @@
 
         const textEl = document.createElement('div');
         textEl.className = 'diagram-shape-text';
+        const useSpell = (typeof shouldUseNativeSpellcheck === 'function' ? shouldUseNativeSpellcheck() : false) ? 'true' : 'false';
         textEl.setAttribute('contenteditable', rt.editingShapeId === sh.id ? 'true' : 'false');
-        textEl.setAttribute('spellcheck', 'false');
+        textEl.setAttribute('spellcheck', useSpell);
         textEl.setAttribute('data-placeholder', sh.type === 'text' ? 'Texto...' : 'Doble clic...');
         textEl.innerHTML = sh.html !== undefined ? sh.html : escapeHtml(sh.text || '');
 
@@ -646,7 +702,12 @@
     function insertDiagramInSheet() {
       const editor = getActiveEditor();
       if (!editor) return;
-      editor.focus();
+      const liveSel = window.getSelection();
+      if (!liveSel || !liveSel.rangeCount || !editor.contains(liveSel.anchorNode)) {
+        restoreSavedSelection();
+      } else {
+        editor.focus();
+      }
 
       const diagId = 'diag-' + crypto.randomUUID();
       const initialDiagramState = {
@@ -1118,7 +1179,9 @@
       } else {
         text.innerHTML = item.html ?? escapeHtml(item.text || '');
       }
-      writeTextToSystemClipboard(text.textContent.trim());
+      Promise.resolve(writeTextToSystemClipboard(text.textContent.trim())).catch(() => {
+        showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
+      });
       showToast('Elemento copiado');
       return true;
     }

@@ -781,7 +781,7 @@
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'u') {
         const ae = document.activeElement;
-        if (ae && (ae.id === 'liveSheetEditor' || ae.closest('#liveSheetEditor') || ae.closest('.diagram-shape-text'))) {
+        if (ae && (ae.id === 'liveSheetEditor' || ae.id === 'splitSheetEditor' || ae.closest('#liveSheetEditor, #splitSheetEditor, .diagram-shape-text'))) {
           e.preventDefault();
           applyDirectFormat('underline');
           return;
@@ -920,6 +920,16 @@
         if (edForObs) {
           new ResizeObserver(() => scheduleLineNumbersUpdate()).observe(edForObs);
         }
+      }
+      if (window.simplePadDesktop?.onOpenFile) {
+        window.simplePadDesktop.onOpenFile(file => {
+          if (!file) return;
+          if (file.error) {
+            if (typeof showOpenFileError === 'function') showOpenFileError(file.error);
+            return;
+          }
+          processOpenedFileContent(file.fileName, file.content, file.filePath);
+        });
       }
     }
 

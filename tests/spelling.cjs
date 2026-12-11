@@ -89,6 +89,69 @@ module.exports = async ({ run, reload, key }) => {
   });
   assert.deepEqual(modes,[['correct',0],['off',0]]);
 
+  // #20: Highlight and suggest corrections for ALL-CAPS typos without rewriting acronyms on space.
+  await run(() => {
+    applyLanguage('es');
+    setSpellingMode('suggest');
+    spellTestLine('GRASIAS');
+  });
+  await waitForHighlights();
+  const capsRes = await run(() => {
+    const hl = [...(CSS.highlights.get('note-spelling') || [])].map(r => r.toString());
+    const range = [...(CSS.highlights.get('note-spelling') || [])][0];
+    let suggestion = '';
+    if (range) {
+      const rect = range.getBoundingClientRect();
+      suggestion = spellingContextAt(rect.x + rect.width / 2, rect.y + rect.height / 2).suggestion;
+    }
+    setSpellingMode('correct');
+    const acronymKept = spellTestType('CODIGO');
+    return { hl, suggestion, acronymKept };
+  });
+  assert.deepEqual(capsRes, { hl: ['GRASIAS'], suggestion: 'GRACIAS', acronymKept: 'CODIGO' });
+
+  // #21: Spellcheck and autocorrect inside table cells and diagram shape text.
+  await run(() => {
+    setSpellingMode('suggest');
+    createNewTab();
+    insertTableInSheet();
+    const cell = getActiveEditor().querySelector('.table-widget td[contenteditable]');
+    cell.textContent = 'grasias';
+    cell.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await waitForHighlights();
+  const widgetSpell = await run(() => {
+    const cellWords = [...(CSS.highlights.get('note-spelling') || [])].map(r => r.toString());
+    setSpellingMode('correct');
+    const tbl = getActiveEditor().querySelector('.table-widget');
+    const cell = tbl.querySelector('td[contenteditable]');
+    cell.textContent = 'grasias';
+    cell.focus();
+    getSelection().collapse(cell.firstChild, 7);
+    document.execCommand('insertText', false, ' ');
+    const correctedCell = cell.textContent.trimEnd();
+    const savedCell = parseTableState(tbl).rows[0][0];
+
+    insertDiagramInSheet();
+    const diag = getActiveEditor().querySelector('.diagram-widget');
+    const shapeEl = diag.querySelector('.diagram-shape');
+    enterShapeTextEditing(diag.getAttribute('data-diagram-id'), shapeEl.getAttribute('data-shape-id'));
+    const shapeText = shapeEl.querySelector('.diagram-shape-text');
+    shapeText.textContent = 'tambien';
+    shapeText.focus();
+    getSelection().collapse(shapeText.firstChild, 7);
+    document.execCommand('insertText', false, ' ');
+    const correctedShape = shapeText.textContent.trimEnd();
+    setSpellingMode('off');
+    return { cellWords, correctedCell, savedCell: savedCell.replace(/\s+/g, ' ').trim(), correctedShape };
+  });
+  assert.deepEqual(widgetSpell, {
+    cellWords: ['grasias'],
+    correctedCell: 'gracias',
+    savedCell: 'gracias',
+    correctedShape: 'también'
+  });
+
   // Exercise the callbacks passed into Electron's native context menu.
   const actions = [];
   const sender = {isDestroyed:()=>false,send:(...args)=>actions.push(args)};

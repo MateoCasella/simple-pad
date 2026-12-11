@@ -596,7 +596,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     function restoreSavedSelection() {
       const targetRoot = getActiveEditableRoot();
       if (targetRoot) targetRoot.focus();
-      if (appState.savedRange) {
+      if (appState.savedRange && targetRoot && appState.savedRange.startContainer.isConnected && targetRoot.contains(appState.savedRange.startContainer)) {
         try {
           const sel = window.getSelection();
           sel.removeAllRanges();

@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 
 module.exports = async function testInterface({ run, reload, key, external }) {
   assert.equal(await run(() => document.querySelectorAll('#tabsStrip > div').length > 0), true);
+  assert.equal(await run(() => document.getElementById('notepadToast').classList.contains('hidden')), true);
   const about = await run(() => {
     const help = document.querySelector('[onclick*="toggleMenu"][onclick*="menuAyuda"]');
     const dialog = document.getElementById('aboutDialog');
@@ -149,5 +150,81 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   assert.deepEqual(inlineAndSplitDropdown, {
     dotKeptDuringEdit: true, renamedTitle: 'renombrado.txt', dotKeptAfterRename: true,
     rightMenuOpen: true, leftStillClosed: true, rightLang: 'python'
+  });
+
+  // #11: Ctrl+U underline works inside splitSheetEditor.
+  await run(() => {
+    createNewTab();
+    const splitEd = document.getElementById('splitSheetEditor');
+    toggleSplitView(true);
+    splitEd.innerHTML = '<div>subrayar</div>';
+    splitEd.focus();
+    const txt = splitEd.firstChild.firstChild;
+    getSelection().setBaseAndExtent(txt, 0, txt, 8);
+  });
+  await key('U', ['control']);
+  const splitUnderlineOk = await run(() => {
+    const hasU = Boolean(document.getElementById('splitSheetEditor').querySelector('u'));
+    toggleSplitView(false);
+    return hasU;
+  });
+  assert.equal(splitUnderlineOk, true);
+
+  // #19: Gutter aligns with wrapped/heading lines and expands for >=100 lines.
+  const gutterMetrics = await run(() => {
+    appState.showLineNumbers = true;
+    applyVisualPreferences();
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div style="width:120px;line-height:24px;">uno dos tres cuatro cinco seis siete ocho nueve diez</div><div>Final</div>';
+    ed.style.fontSize = '17px';
+    updateLineNumbersGutter();
+    const items = [...document.querySelectorAll('#lineNumbersGutter .gutter-num-item')];
+    const line1Top = parseFloat(items[0]?.style.top || '0');
+    const line2Top = parseFloat(items[1]?.style.top || '0');
+    const wrappedGapOk = items.length === 2 && (line2Top - line1Top) > 40;
+
+    ed.innerHTML = Array.from({ length: 105 }, (_, idx) => `<div>L${idx + 1}</div>`).join('');
+    updateLineNumbersGutter();
+    const width105 = document.getElementById('lineNumbersGutter').getBoundingClientRect().width;
+    appState.showLineNumbers = false;
+    applyVisualPreferences();
+    return { wrappedGapOk, width105 };
+  });
+  assert.equal(gutterMetrics.wrappedGapOk, true);
+  assert.ok(gutterMetrics.width105 >= 38, 'Gutter must auto-widen for >=100 lines');
+
+  // #28 & #29: Full English translation across menus, modals, trash headers, split pane, and math widgets.
+  const i18nEnRes = await run(() => {
+    createNewTab();
+    insertMathWidgetInSheet('x^2', 'math');
+    const sharedId = getActiveTab().id;
+    toggleSplitView(true);
+    selectSplitTab(sharedId);
+    setLanguage('en');
+    const findHlText = document.getElementById('menuFindHighlight').textContent;
+    const shortcutsText = document.getElementById('shortcutsGuideModal').textContent;
+    const trashHeadText = document.querySelector('#trashModal table thead')?.textContent || '';
+    const splitPlaceholder = document.getElementById('splitSheetEditor').getAttribute('data-placeholder');
+    const leftMathEn = document.getElementById('liveSheetEditor').querySelector('.math-widget button[onmousedown*="toggleMathPreviewOnly"]')?.textContent.trim();
+    const rightMathEn = document.getElementById('splitSheetEditor').querySelector('.math-widget button[onmousedown*="toggleMathPreviewOnly"]')?.textContent.trim();
+    setLanguage('es');
+    toggleSplitView(false);
+    return {
+      findHlTranslated: !findHlText.includes('Resaltar palabra') && findHlText.includes('Highlight match'),
+      shortcutsTranslated: !shortcutsText.includes('Pestañas y archivos') && shortcutsText.includes('Tabs & files'),
+      trashTranslated: trashHeadText.includes('Name') && trashHeadText.includes('Date deleted'),
+      splitPlaceholder,
+      leftMathEn,
+      rightMathEn
+    };
+  });
+  assert.deepEqual(i18nEnRes, {
+    findHlTranslated: true,
+    shortcutsTranslated: true,
+    trashTranslated: true,
+    splitPlaceholder: 'Write your notes here...',
+    leftMathEn: 'Preview',
+    rightMathEn: 'Preview'
   });
 };
