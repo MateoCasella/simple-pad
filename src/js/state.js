@@ -20,7 +20,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       rows: [
         ['Pizarra y Formas', 'Listo', 'Redimensionables + formato interno'],
         ['Tablas (+)', 'Listo', 'Botón verde + para filas y columnas'],
-        ['Papelera .txt', 'Listo', 'Recuperación dentro de 15 días']
+        ['Papelera .md', 'Listo', 'Recuperación dentro de 15 días']
       ]
     });
 
@@ -32,7 +32,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     const INITIAL_TABS = [
       {
         id: 'tab-1',
-        title: 'notas_rapidas.txt',
+        title: 'notas_rapidas.md',
         html: `<div class="txt-grande">Bloc de Notas con Pestañas, Diagramas y Código</div>
 <div class="txt-mediano">Probá elegir formas y tipos de conexiones desde las listas de la pizarra, arrastrar los bordes para cambiar su tamaño, aplicar formato dentro de las figuras, sumar/borrar filas o columnas en la tabla o cambiar el lenguaje del código:</div>
 <div class="diagram-widget" contenteditable="false" data-diagram-id="diag-initial" data-state='${SAMPLE_DIAGRAM_STATE.replace(/'/g, "&#39;")}'></div>
@@ -41,19 +41,19 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       },
       {
         id: 'tab-3',
-        title: 'borrador_codigo.txt',
+        title: 'borrador_codigo.md',
         html: `<div class="txt-grande">Borrador de Scripts y Consultas</div><div class="txt-mediano">Notas rápidas de arquitectura y pruebas de sintaxis coloreada por lenguaje.</div>`
       },
       {
         id: 'tab-2',
-        title: 'apuntes_reunion.txt',
+        title: 'apuntes_reunion.md',
         html: `<div class="txt-grande">Apuntes de Reunión — Producto</div>
 <div class="txt-chico">Seguimiento semanal del proyecto</div>
 <div><br></div>
 <ol class="list-decimal-style">
   <li>Pizarra y figuras redimensionables con soporte completo de formato de texto adentro de cada figura.</li>
   <li>Tablas interactivas con botones verdes <strong>+</strong> para insertar filas y columnas.</li>
-  <li>Papelera con retención de <strong>15 días</strong> para restaurar cualquier <code>.txt</code> eliminado.</li>
+  <li>Papelera con retención de <strong>15 días</strong> para restaurar cualquier <code>.md</code> eliminado.</li>
 </ol>`
       }
     ];
@@ -61,8 +61,8 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     const INITIAL_TRASH = [
       {
         id: 'trash-sample-1',
-        title: 'borrador_anterior.txt',
-        html: `<div class="txt-grande">Borrador de arquitectura previa</div><div>Este archivo .txt fue eliminado hace 2 días y puede restaurarse desde la Papelera dentro del plazo de 15 días.</div>`,
+        title: 'borrador_anterior.md',
+        html: `<div class="txt-grande">Borrador de arquitectura previa</div><div>Este archivo .md fue eliminado hace 2 días y puede restaurarse desde la Papelera dentro del plazo de 15 días.</div>`,
         deletedAt: Date.now() - (2 * 24 * 60 * 60 * 1000)
       }
     ];
@@ -341,7 +341,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
           // A different document was imported under the same tab ID. Preserve the
           // local edit as a copy with its own original history and file association.
           const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
-          const title = local.title.replace(/(\.txt)?$/i, ' (otra ventana)$1');
+          const title = local.title.replace(/(\.(?:md|txt|html?|json))?$/i, ' (otra ventana)$1');
           merged.set(copyId, { ...local, id: copyId, versionKey: noteVersions.keyOf(local), title });
           recovered.push(copyId);
           continue;
@@ -363,7 +363,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         }
         if (conflicting) {
           const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
-          const title = other.title.replace(/(\.txt)?$/i, ' (otra ventana)$1');
+          const title = other.title.replace(/(\.(?:md|txt|html?|json))?$/i, ' (otra ventana)$1');
           merged.set(copyId, { ...other, id: copyId, versionKey: copyId, title });
           recovered.push(copyId);
         }
@@ -399,7 +399,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       if (stored) {
         merged.tabs = mergeSessionNotes(base.tabs, local.tabs, stored.tabs, revision, recovered);
         merged.trash = mergeSessionNotes(base.trash, local.trash, stored.trash, revision, recovered);
-        if (!merged.tabs.length) merged.tabs.push({ id: 'tab-' + crypto.randomUUID(), title: 'Sin título.txt', html: '<div><br></div>' });
+        if (!merged.tabs.length) merged.tabs.push({ id: 'tab-' + crypto.randomUUID(), title: 'Sin título.md', html: '<div><br></div>' });
         for (const key of Object.keys(local)) {
           if (key !== 'tabs' && key !== 'trash' && Object.hasOwn(stored, key) && local[key] === base[key]) merged[key] = stored[key];
         }

@@ -57,7 +57,7 @@
 
       container.classList.remove('hidden');
       selectEl.innerHTML = appState.tabs.map(t =>
-        `<option value="${t.id}" ${t.id === appState.splitTabId ? 'selected' : ''}>${escapeHtml(t.title || 'Sin título.txt')}</option>`
+        `<option value="${t.id}" ${t.id === appState.splitTabId ? 'selected' : ''}>${escapeHtml(t.title || 'Sin título.md')}</option>`
       ).join('');
 
       const targetTab = appState.tabs.find(t => t.id === appState.splitTabId);
@@ -236,7 +236,7 @@
           group.className = 'border-b border-slate-200/80 dark:border-zinc-800';
           const heading = document.createElement('div');
           heading.className = 'px-3 py-1.5 bg-slate-50 dark:bg-zinc-900 text-[11px] font-semibold';
-          heading.textContent = `${tab.title || t('Sin título.txt', 'Untitled.txt')} · ${searchMatchCount(hits.length)}`;
+          heading.textContent = `${tab.title || t('Sin título.md', 'Untitled.md')} · ${searchMatchCount(hits.length)}`;
           group.append(heading);
           hits.forEach((hit, idx) => {
             const button = document.createElement('button');
@@ -863,9 +863,9 @@
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         quickSaveActiveTab();
-      } else if (e.altKey && e.key.toLowerCase() === 's') {
+      } else if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        downloadActiveTab('txt');
+        downloadActiveTab('md');
       } else if (e.altKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         triggerOpenFile();

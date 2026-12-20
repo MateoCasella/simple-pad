@@ -12,7 +12,7 @@ function filePathKey(path) {
 }
 
 function diskFormat(path) {
-  return /\.(html?|md|json)$/i.exec(path || '')?.[1].toLowerCase() || 'txt';
+  return /\.(html?|md|txt|json)$/i.exec(path || '')?.[1].toLowerCase() || 'md';
 }
 
 function comparableFileContent(html, format) {

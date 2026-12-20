@@ -18,6 +18,7 @@
         // Menu Archivo
         'Nueva pestaña': 'New tab',
         'Abrir archivo (.txt, .md)...': 'Open file (.txt, .md)...',
+        'Abrir archivo (.md, .txt)...': 'Open file (.md, .txt)...',
         'Guardar solo texto (.TXT)': 'Save plain text (.TXT)',
         'Guardar con formato (.MD)': 'Save formatted (.MD)',
         'Exportar como PDF limpio...': 'Export clean PDF...',
@@ -26,6 +27,7 @@
         'Exportar sesión de pestañas (.JSON)': 'Export tab session (.JSON)',
         'Respaldo completo (.JSON)': 'Full backup (.JSON)',
         'Papelera (.txt borrados)': 'Recycle Bin (deleted notes)',
+        'Papelera (notas borradas)': 'Recycle Bin (deleted notes)',
         'Papelera de reciclaje': 'Recycle Bin',
         'Borrar / Cerrar pestaña': 'Delete / Close tab',
         'Cerrar pestaña actual': 'Close current tab',
@@ -156,8 +158,11 @@
         'Guía de atajos de teclado': 'Keyboard shortcuts guide',
         'Pestañas y archivos': 'Tabs & files',
         'Nueva pestaña (.txt)': 'New tab (.txt)',
+        'Nueva pestaña (.md)': 'New tab (.md)',
         'Abrir archivo local (.txt, .md, .json)': 'Open local file (.txt, .md, .json)',
+        'Abrir archivo local (.md, .txt, .json)': 'Open local file (.md, .txt, .json)',
         'Guardar pestaña actual como .TXT': 'Save current tab as .TXT',
+        'Guardar pestaña actual como .MD': 'Save current tab as .MD',
         'Cerrar pestaña (envía a Papelera 15 días)': 'Close tab (sends to 15-day Recycle Bin)',
         'Búsqueda y vista': 'Search & view',
         'Buscar en la hoja actual': 'Find in current sheet',
@@ -260,7 +265,7 @@
         if (ed) ed.setAttribute('data-placeholder', lang === 'en' ? 'Write your notes here...' : 'Escribí acá tus notas...');
       }
       const renameInput = document.getElementById('renameTabInput');
-      if (renameInput) renameInput.placeholder = lang === 'en' ? 'File name (e.g. notes.txt)' : 'Nombre del archivo (ej. notas.txt)';
+      if (renameInput) renameInput.placeholder = lang === 'en' ? 'File name (e.g. notes.md)' : 'Nombre del archivo (ej. notas.md)';
       const findInput = document.getElementById('findInput');
       if (findInput) findInput.placeholder = lang === 'en' ? 'Find...' : 'Buscar...';
       const replaceInput = document.getElementById('replaceInput');

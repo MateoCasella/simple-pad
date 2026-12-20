@@ -826,14 +826,16 @@
       const editor = getActiveEditor();
       const liveHtml = editor ? editor.innerHTML : (tab.html || '');
       const hasRich = /<(b|strong|i|em|u|s|strike|mark|ul|ol|li|table)\b|class="[^"]*(txt-grande|txt-chico|hl-yellow|table-widget|code-widget|math-widget|diagram-widget)/i.test(liveHtml);
-      let ext = 'txt';
+      let ext = 'md';
       if (tab.filePath) {
         const m = tab.filePath.match(/\.(md|txt|html?|json)$/i);
         if (m) ext = m[1].toLowerCase();
       } else if (/\.json$/i.test(tab.title || '')) {
         ext = 'json';
-      } else if (/\.md$/i.test(tab.title || '') || hasRich) {
-        ext = 'md';
+      } else if (/\.html?$/i.test(tab.title || '')) {
+        ext = 'html';
+      } else if (/\.txt$/i.test(tab.title || '') && !hasRich) {
+        ext = 'txt';
       }
       return downloadActiveTab(ext, true);
     }
@@ -944,7 +946,7 @@
       if (!tab) return;
       const editor = getActiveEditor();
       if (editor) tab.html = editor.innerHTML;
-      const md = convertTabHtmlToMarkdown(tab.html || '', tab.title || 'nota.txt');
+      const md = convertTabHtmlToMarkdown(tab.html || '', tab.title || 'nota.md');
       Promise.resolve(writeTextToSystemClipboard(md)).catch(() => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
       });
