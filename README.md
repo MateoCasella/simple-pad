@@ -8,7 +8,7 @@ A lightweight, 100% offline technical notepad (`v1.3.3`). It combines the speed 
 ## Key Features
 
 - **Two switchable visual themes** (`Format → Visual style`):
-  - **Modern**: sharp, productivity-focused design using **Saira** and **Share Tech Mono** fonts, with frameless desktop window controls and draggable header.
+  - **Modern**: sharp, productivity-focused design using **Saira** and **Share Tech Mono** fonts, with frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
   - **Classic (Windows 98)**: retro interface with 3D bevels, classic blue title bar, and traditional monospace typography.
   - Both themes include **Dark Mode** (`Alt+T`).
 - **Quick inline commands (`/`) and mentions (`@`)**:

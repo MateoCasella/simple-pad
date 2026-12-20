@@ -533,4 +533,186 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     fallbackSnap: 'Lín 2, Col 5',
     enSnap: ['Ln 2, Col 5', '3 ln']
   });
+
+  // 8. Controles de ventana de escritorio (REQ-06 / REQ-07)
+  const ctrlState = await run(() => {
+    try {
+      const btn = document.getElementById('desktopMaximizeBtn');
+      const minBtn = document.querySelector('.win-ctrl-min');
+      const closeBtn = document.querySelector('.win-ctrl-close');
+      setLanguage('es');
+      syncDesktopWindowControls(false);
+      const esRestored = [btn.title, btn.getAttribute('aria-label'), btn.dataset.maximized, Boolean(btn.querySelector('rect')), Boolean(btn.querySelector('path')), minBtn.title, closeBtn.title];
+      syncDesktopWindowControls(true);
+      const esMaximized = [btn.title, btn.getAttribute('aria-label'), btn.dataset.maximized, Boolean(btn.querySelector('rect')), Boolean(btn.querySelector('path'))];
+      setLanguage('en');
+      const enMaximized = [btn.title, btn.getAttribute('aria-label'), btn.dataset.maximized, minBtn.title, closeBtn.title];
+      syncDesktopWindowControls(false);
+      const enRestored = [btn.title, btn.getAttribute('aria-label'), btn.dataset.maximized];
+      return { esRestored, esMaximized, enMaximized, enRestored };
+    } finally {
+      setLanguage('es');
+      syncDesktopWindowControls(false);
+    }
+  });
+  assert.deepEqual(ctrlState, {
+    esRestored: ['Maximizar', 'Maximize', 'false', true, false, 'Minimizar', 'Cerrar'],
+    esMaximized: ['Restaurar', 'Restore', 'true', true, true],
+    enMaximized: ['Restore', 'Restore', 'true', 'Minimize', 'Close'],
+    enRestored: ['Maximize', 'Maximize', 'false']
+  });
+
+  if (typeof require === 'function') {
+    const fs = require('node:fs');
+    const os = require('node:os');
+    const path = require('node:path');
+    const EventEmitter = require('node:events');
+    const ws = require('../electron/window-state.js');
+
+    // Centrado inicial exacto en resoluciones comunes (incluyendo DPI 125% / 150%)
+    const expectedCenters = [
+      { wa: { x: 0, y: 0, width: 1920, height: 1032 }, w: 1240, h: 800, x: 340, y: 116 },
+      { wa: { x: 0, y: 0, width: 1536, height: 816 }, w: 1240, h: 734, x: 148, y: 41 },
+      { wa: { x: 0, y: 0, width: 1280, height: 672 }, w: 1152, h: 605, x: 64, y: 34 },
+      { wa: { x: 0, y: 0, width: 1024, height: 728 }, w: 922, h: 655, x: 51, y: 37 }
+    ];
+    for (const c of expectedCenters) {
+      assert.deepEqual(ws.computeCenteredBounds(c.wa), { x: c.x, y: c.y, width: c.w, height: c.h });
+    }
+
+    // Rechaza dimensiones de workArea completa como tamaño restaurado
+    assert.equal(ws.isFullWorkAreaSize({ width: 1920, height: 1032 }, { x: 0, y: 0, width: 1920, height: 1032 }), true);
+    assert.equal(ws.isFullWorkAreaSize({ width: 1916, height: 1028 }, { x: 0, y: 0, width: 1920, height: 1032 }), true);
+    assert.equal(ws.isFullWorkAreaSize({ width: 1240, height: 800 }, { x: 0, y: 0, width: 1920, height: 1032 }), false);
+
+    // Persistencia de bounds personalizados, maximizado y recuperación ante JSON corrupto / monitor desconectado
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'simple-pad-ws-unit-'));
+    try {
+      const stateFile = path.join(tmpDir, 'window-state.json');
+      const primary = { workArea: { x: 0, y: 0, width: 1920, height: 1032 } };
+      const secondary = { workArea: { x: 1920, y: 0, width: 1440, height: 860 } };
+
+      // JSON corrupto vuelve a centrado por defecto sin fallar
+      fs.writeFileSync(stateFile, '{corrupto', 'utf8');
+      const corruptMgr = ws.createWindowStateManager({
+        stateFilePath: stateFile,
+        getDisplays: () => [primary],
+        getPrimaryDisplay: () => primary
+      });
+      assert.deepEqual(corruptMgr.getInitialState(), {
+        bounds: { x: 340, y: 116, width: 1240, height: 800 },
+        isMaximized: false,
+        hasUserConfiguredBounds: false
+      });
+
+      // Re-centra cuando cambia la resolución y no hay bounds personalizados
+      const smallPrimary = { workArea: { x: 0, y: 0, width: 1280, height: 672 } };
+      ws.writeWindowStateSync(stateFile, {
+        bounds: { x: 340, y: 116, width: 1240, height: 800 },
+        isMaximized: false,
+        hasUserConfiguredBounds: false
+      });
+      const recentered = ws.createWindowStateManager({
+        stateFilePath: stateFile,
+        getDisplays: () => [smallPrimary],
+        getPrimaryDisplay: () => smallPrimary
+      });
+      assert.deepEqual(recentered.getInitialState(), {
+        bounds: { x: 64, y: 34, width: 1152, height: 605 },
+        isMaximized: false,
+        hasUserConfiguredBounds: false
+      });
+
+      // Monitor secundario desconectado conserva tamaño y centra en el monitor principal
+      const disconnected = ws.resolveRestoredBounds(
+        { x: 2050, y: 80, width: 960, height: 620 },
+        [primary],
+        primary
+      );
+      assert.deepEqual(disconnected, {
+        bounds: { x: 480, y: 206, width: 960, height: 620 },
+        hasCustomBounds: true
+      });
+
+      // Simulación completa de ciclo maximizar / restaurar / resize / close en gestor
+      let currentDisplay = primary;
+      const mgr = ws.createWindowStateManager({
+        stateFilePath: stateFile,
+        getDisplays: () => [currentDisplay, secondary],
+        getPrimaryDisplay: () => currentDisplay
+      });
+      class FakeWin extends EventEmitter {
+        constructor(b) { super(); this._b = { ...b }; this._max = false; this._min = false; this._fs = false; this._shown = false; }
+        isDestroyed() { return false; }
+        isMaximized() { return this._max; }
+        isMinimized() { return this._min; }
+        isFullScreen() { return this._fs; }
+        getBounds() { return { ...this._b }; }
+        setBounds(next) { this._b = { ...next }; }
+        maximize() { this._max = true; this._b = { ...currentDisplay.workArea }; this.emit('maximize'); }
+        unmaximize() { this._max = false; this.emit('unmaximize'); }
+        show() { this._shown = true; }
+      }
+      const fake = new FakeWin(mgr.getInitialState().bounds);
+      mgr.manage(fake);
+      // Un movimiento menor de 1px (redondeo DPI) no marca bounds como configurados por el usuario
+      fake.setBounds({ ...fake.getBounds(), x: fake.getBounds().x + 1 });
+      fake.emit('close');
+      assert.equal(ws.readWindowStateSync(stateFile).hasUserConfiguredBounds, false);
+
+      // Cambio real de tamaño y posición sí se persiste y sobrevive a maximizar/restaurar
+      fake.setBounds({ x: 110, y: 70, width: 980, height: 640 });
+      mgr.toggleMaximize(fake);
+      assert.equal(fake.isMaximized(), true);
+      fake.emit('close');
+      const savedMax = ws.readWindowStateSync(stateFile);
+      assert.equal(savedMax.isMaximized, true);
+      assert.equal(savedMax.hasUserConfiguredBounds, true);
+      assert.deepEqual(savedMax.bounds, { x: 110, y: 70, width: 980, height: 640 });
+
+      const mgr2 = ws.createWindowStateManager({
+        stateFilePath: stateFile,
+        getDisplays: () => [primary, secondary],
+        getPrimaryDisplay: () => primary
+      });
+      const fake2 = new FakeWin(mgr2.getInitialState().bounds);
+      mgr2.manage(fake2);
+      assert.equal(fake2.isMaximized(), true);
+      assert.equal(fake2._shown, true);
+      mgr2.toggleMaximize(fake2);
+      assert.equal(fake2.isMaximized(), false);
+      assert.deepEqual(fake2.getBounds(), { x: 110, y: 70, width: 980, height: 640 });
+      fake2.emit('closed');
+      fake.emit('closed');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+
+    if (Boolean(process.versions && process.versions.electron)) {
+      const { spawnSync } = require('node:child_process');
+      const wsProfile = path.join(process.env.NOTAS_TEST_WORKSPACE, 'window-state-e2e-profile');
+      const wsLog = path.join(process.env.NOTAS_TEST_WORKSPACE, 'window-state-e2e-result');
+      const e2eScript = path.join(__dirname, 'window-state-e2e.cjs');
+      const flags = process.argv.includes('--no-sandbox') ? ['--no-sandbox'] : [];
+      for (const phase of ['session1', 'session2', 'session3']) {
+        if (fs.existsSync(wsLog)) fs.unlinkSync(wsLog);
+        const child = spawnSync(process.execPath, [...flags, e2eScript], {
+          windowsHide: true,
+          timeout: 60000,
+          env: {
+            ...process.env,
+            SIMPLEPAD_WS_PHASE: phase,
+            SIMPLEPAD_WS_PROFILE: wsProfile,
+            SIMPLEPAD_WS_LOG: wsLog
+          }
+        });
+        assert.equal(
+          child.status,
+          0,
+          `window-state-e2e ${phase} failed: ` + (fs.existsSync(wsLog) ? fs.readFileSync(wsLog, 'utf8') : String(child.error || child.status))
+        );
+        assert.equal(fs.readFileSync(wsLog, 'utf8'), 'OK', `window-state-e2e ${phase} did not report OK`);
+      }
+    }
+  }
 };
