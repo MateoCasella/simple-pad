@@ -1,6 +1,6 @@
 # Simple Pad
 
-A lightweight, 100% offline technical notepad (`v1.3.2`). It combines the speed of classic Notepad with interactive blocks for diagrams, tables, syntax-highlighted code, JSON inspection, and scientific notation (Math, Physics, and Chemistry).
+A lightweight, 100% offline technical notepad (`v1.3.3`). It combines the speed of classic Notepad with interactive blocks for diagrams, tables, syntax-highlighted code, JSON inspection, and scientific notation (Math, Physics, and Chemistry).
 
 - **Try online (no installation required):** https://mateocasella.github.io/simple-pad/
 - **Download for Windows (`.exe` Installer / Portable):** https://github.com/MateoCasella/simple-pad/releases/latest
@@ -28,7 +28,7 @@ A lightweight, 100% offline technical notepad (`v1.3.2`). It combines the speed 
   - **Local Version History** (`File → Version History`, powered by `IndexedDB`): keeps up to 20 snapshots per note for 30 days (16 MiB shared limit) with manual snapshots and non-destructive **Restore as copy** into a new unlinked tab.
   - Concurrent multi-window session merging and persistent 15-day Recycle Bin.
 - **3-Mode Spellcheck & Custom Dictionary**:
-  - Switch between **Disabled**, **Suggest only** (underlined hints), and **Correct while typing** (`Format → Spellcheck & autocorrect`, undoable with `Ctrl+Z`), including inside table cells and diagram shapes, and manage a personal dictionary via right-click (`Add to my dictionary`) or the settings dialog.
+  - Switch between **Disabled**, **Suggest only** (underlined hints), and **Correct while typing** (`Format → Spellcheck & autocorrect`, undoable with `Ctrl+Z`), with expanded Spanish accent/`ñ` autocorrection across the sheet, table cells, and diagram shapes; toggle red spelling underlines globally (`Format → Spelling underlines`), ignore words per note (`Ignore in this note`), and manage a personal dictionary via right-click (`Add to my dictionary`) or the settings dialog.
 - **Clean Export & Import**:
   - Plain text `.txt`, `.html`, full `.json` session backup, clean PDF (`@media print`), **Copy for AI (Markdown)** with provider-aware token estimator, and bidirectional `.md` that reconstructs headings, formatting, custom list styles (`circle`, `square`, `dash`, `alpha`, `roman`), interactive `@tab` mentions, intentional blank lines, formatted table cells, code, science blocks, and **exact canvas coordinates / rich shape markup** via native Mermaid `%%` comments (guarding opens against binary files and files over 20 MB).
 - **Productivity**: bilingual UI (Spanish / English) with non-colliding `Alt` menu mnemonics and `Alt+=` / `Alt+-` zoom shortcuts, split view (`Alt+D`) with active-pane widget editing and formatting-preserving uppercase/lowercase conversion, local (`Ctrl+F`) and global (`Ctrl+Shift+F`) search with regex support, aligned logical line-number gutter, and note-based word autocomplete.
@@ -39,7 +39,7 @@ A lightweight, 100% offline technical notepad (`v1.3.2`). It combines the speed 
 Open https://mateocasella.github.io/simple-pad/ directly in your browser (you can install it as a desktop app from your browser's menu: *Install page as app*).
 
 ### 2. Windows Installer & Portable (`.exe`)
-Download `Simple-Pad-1.3.2-Setup-x64.exe` or the portable `.exe` from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically tested and built with GitHub Actions).
+Download `Simple-Pad-1.3.3-Setup-x64.exe` or the portable `.exe` from [GitHub Releases](https://github.com/MateoCasella/simple-pad/releases/latest) (automatically tested and built with GitHub Actions).
 
 ### 3. Run, Test, or Build from Source (`npm`)
 Requires [Node.js](https://nodejs.org/) installed:
@@ -55,7 +55,7 @@ npm test           # Run the 13 automated Electron test suites
 To build the Windows installer or portable `.exe` locally on Windows x64 (requires .NET Framework 4.5+ compiler for `npm run build`):
 
 ```bash
-npm run build           # Outputs dist/Simple-Pad-1.3.2-Setup-x64.exe
+npm run build           # Outputs dist/Simple-Pad-1.3.3-Setup-x64.exe
 npm run build:portable  # Outputs portable .exe via electron-builder
 ```
 
