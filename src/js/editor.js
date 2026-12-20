@@ -1768,7 +1768,7 @@
       return measureContainerCursorMetrics(editor, targetNode, targetOffset, activeTextarea);
     }
 
-    function updateCursorMetrics() {
+    function updateCursorMetrics(options = {}) {
       const editor = getActiveEditor();
       if (!editor) return;
 
@@ -1798,7 +1798,7 @@
           appState.activeShapeContext = null;
           setActiveDiagramFocus(null);
         }
-        saveCurrentSelection();
+        if (!options?.skipSaveSelection) saveCurrentSelection();
         selectedText = sel.getRangeAt(0).toString();
         selectedLen = countVisualChars(selectedText);
 
