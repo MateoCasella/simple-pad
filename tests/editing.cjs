@@ -341,5 +341,396 @@ module.exports = async ({ run, key, reload }) => {
     assert.equal(caseRes.codeUpper, 'const FOO = 1;');
     assert.equal(caseRes.codeUndone, 'const foo = 1;');
   });
+  await check('REQ-01: Borrar línea 1 vacía sobre los 4 tipos de widget con Backspace/Delete y deshacer/rehacer', async () => {
+    const types = [
+      { sel: '.table-widget', insert: () => insertTableInSheet() },
+      { sel: '.diagram-widget', insert: () => insertDiagramInSheet() },
+      { sel: '.code-widget', insert: () => insertCodeWidgetWithLang('javascript') },
+      { sel: '.math-widget', insert: () => insertMathWidgetInSheet('x^2', 'math') }
+    ];
+    for (const delKey of ['Delete', 'Backspace']) {
+      for (const item of types) {
+        await run((sel) => {
+          createNewTab();
+          const ed = getActiveEditor();
+          ed.focus();
+          if (sel === '.table-widget') insertTableInSheet();
+          else if (sel === '.diagram-widget') insertDiagramInSheet();
+          else if (sel === '.code-widget') insertCodeWidgetWithLang('javascript');
+          else if (sel === '.math-widget') insertMathWidgetInSheet('x^2', 'math');
+          const w = ed.querySelector(sel);
+          while (w.previousSibling) w.previousSibling.remove();
+          const line1 = document.createElement('div');
+          line1.innerHTML = '<br>';
+          ed.insertBefore(line1, w);
+          handleLiveSheetInput(true);
+          flushPendingHistory(getActiveTab().id);
+          recordHistorySnapshotNow(getActiveTab().id, ed.innerHTML);
+          ed.focus();
+          const r = document.createRange();
+          r.setStart(line1, 0);
+          r.collapse(true);
+          getSelection().removeAllRanges();
+          getSelection().addRange(r);
+          saveCurrentSelection();
+        }, item.sel);
+        await key(delKey);
+        const afterDel = await run((sel) => {
+          const ed = getActiveEditor();
+          return {
+            count: ed.querySelectorAll(sel).length,
+            firstIsWidget: Boolean(ed.firstElementChild && ed.firstElementChild.matches(sel))
+          };
+        }, item.sel);
+        assert.equal(afterDel.count, 1, `${item.sel} con ${delKey} no debe borrar el widget`);
+        assert.equal(afterDel.firstIsWidget, true, `${item.sel} debe quedar como primer hijo tras ${delKey}`);
+
+        await key('Z', ['control']);
+        const afterUndo = await run((sel) => {
+          const ed = getActiveEditor();
+          return {
+            count: ed.querySelectorAll(sel).length,
+            firstTag: ed.firstElementChild ? ed.firstElementChild.tagName : null,
+            firstIsWidget: Boolean(ed.firstElementChild && ed.firstElementChild.matches(sel))
+          };
+        }, item.sel);
+        assert.equal(afterUndo.count, 1, `${item.sel} tras Ctrl+Z debe conservar el widget`);
+        assert.equal(afterUndo.firstIsWidget, false, `${item.sel} tras Ctrl+Z debe restaurar línea 1`);
+        assert.equal(afterUndo.firstTag, 'DIV', `${item.sel} tras Ctrl+Z debe restaurar DIV de línea 1`);
+
+        await key('Y', ['control']);
+        const afterRedo = await run((sel) => {
+          const ed = getActiveEditor();
+          return {
+            count: ed.querySelectorAll(sel).length,
+            firstIsWidget: Boolean(ed.firstElementChild && ed.firstElementChild.matches(sel))
+          };
+        }, item.sel);
+        assert.equal(afterRedo.count, 1, `${item.sel} tras Ctrl+Y debe conservar el widget`);
+        assert.equal(afterRedo.firstIsWidget, true, `${item.sel} tras Ctrl+Y debe reaplicar borrado de línea 1`);
+      }
+    }
+  });
+  await check('REQ-01: Borrar texto escrito en línea 1 (DIV y nodo de texto suelto) y línea intermedia/no vacía', async () => {
+    // Caso DIV con texto 'Hola' sobre tabla
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const line1 = document.createElement('div');
+      line1.textContent = 'Hola';
+      ed.insertBefore(line1, w);
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(line1.firstChild, 4);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    for (let i = 0; i < 5; i++) await key('Backspace');
+    const divRes = await run(() => ({
+      count: getActiveEditor().querySelectorAll('.table-widget').length,
+      firstIsWidget: Boolean(getActiveEditor().firstElementChild?.classList.contains('table-widget'))
+    }));
+    assert.deepEqual(divRes, { count: 1, firstIsWidget: true });
+
+    // Caso nodo de texto suelto 'Hola' directo en el editor sobre tabla
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const txt = document.createTextNode('Hola');
+      ed.insertBefore(txt, w);
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(txt, 4);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    for (let i = 0; i < 5; i++) await key('Backspace');
+    const bareRes = await run(() => ({
+      count: getActiveEditor().querySelectorAll('.table-widget').length,
+      firstIsWidget: Boolean(getActiveEditor().firstElementChild?.classList.contains('table-widget')),
+      hasLeadingBr: Boolean(getActiveEditor().firstChild && getActiveEditor().firstChild.nodeName === 'BR')
+    }));
+    assert.deepEqual(bareRes, { count: 1, firstIsWidget: true, hasLeadingBr: false });
+
+    // Línea 2 vacía entre 'Arriba' y tabla + Delete
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const top = document.createElement('div');
+      top.textContent = 'Arriba';
+      const empty = document.createElement('div');
+      empty.innerHTML = '<br>';
+      ed.insertBefore(top, w);
+      ed.insertBefore(empty, w);
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(empty, 0);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    await key('Delete');
+    const midRes = await run(() => {
+      const ed = getActiveEditor();
+      const sel = getSelection();
+      return {
+        tableCount: ed.querySelectorAll('.table-widget').length,
+        children: Array.from(ed.children).slice(0, 2).map(el => el.classList.contains('table-widget') ? 'TABLE' : el.textContent),
+        caretText: sel.anchorNode ? (sel.anchorNode.nodeType === 3 ? sel.anchorNode.nodeValue : sel.anchorNode.textContent) : ''
+      };
+    });
+    assert.equal(midRes.tableCount, 1);
+    assert.deepEqual(midRes.children, ['Arriba', 'TABLE']);
+    assert.equal(midRes.caretText, 'Arriba');
+
+    // Línea 1 no vacía sobre tabla + Delete al final preserva texto y tabla
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const line1 = document.createElement('div');
+      line1.textContent = 'Hola';
+      ed.insertBefore(line1, w);
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(line1.firstChild, 4);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    await key('Delete');
+    const nonEmptyRes = await run(() => {
+      const ed = getActiveEditor();
+      return {
+        tableCount: ed.querySelectorAll('.table-widget').length,
+        firstText: ed.firstElementChild?.textContent || ''
+      };
+    });
+    assert.deepEqual(nonEmptyRes, { tableCount: 1, firstText: 'Hola' });
+  });
+  await check('REQ-01: Reinsertar línea arriba con ArrowUp, dead caret y clic en padding superior', async () => {
+    const widgetSetups = [
+      { sel: '.table-widget', focus: (w) => w.querySelector('th[contenteditable]').focus() },
+      { sel: '.code-widget', focus: (w) => { const ta = w.querySelector('textarea.code-input-layer'); ta.value = 'linea 1\nlinea 2'; ta.focus(); ta.setSelectionRange(0, 0); } },
+      { sel: '.math-widget', focus: (w) => { const ta = w.querySelector('textarea.math-input-layer'); ta.value = 'x+1\ny+2'; ta.focus(); ta.setSelectionRange(0, 0); } },
+      { sel: '.diagram-widget', focus: (w) => { if (!w.hasAttribute('tabindex')) w.setAttribute('tabindex', '-1'); w.focus({ preventScroll: true }); } }
+    ];
+    for (const item of widgetSetups) {
+      await run((sel) => {
+        createNewTab();
+        const ed = getActiveEditor();
+        ed.focus();
+        if (sel === '.table-widget') insertTableInSheet();
+        else if (sel === '.code-widget') insertCodeWidgetWithLang('javascript');
+        else if (sel === '.math-widget') insertMathWidgetInSheet('x+1', 'math');
+        else if (sel === '.diagram-widget') insertDiagramInSheet();
+        const w = ed.querySelector(sel);
+        while (w.previousSibling) w.previousSibling.remove();
+        if (sel === '.table-widget') w.querySelector('th[contenteditable]').focus();
+        else if (sel === '.code-widget') { const ta = w.querySelector('textarea.code-input-layer'); ta.value = 'linea 1\nlinea 2'; ta.focus(); ta.setSelectionRange(0, 0); }
+        else if (sel === '.math-widget') { const ta = w.querySelector('textarea.math-input-layer'); ta.value = 'x+1\ny+2'; ta.focus(); ta.setSelectionRange(0, 0); }
+        else { if (!w.hasAttribute('tabindex')) w.setAttribute('tabindex', '-1'); w.focus({ preventScroll: true }); }
+      }, item.sel);
+      await key('Up');
+      const res = await run((sel) => {
+        const ed = getActiveEditor();
+        return {
+          count: ed.querySelectorAll(sel).length,
+          firstIsDiv: Boolean(ed.firstElementChild && ed.firstElementChild.tagName === 'DIV' && !ed.firstElementChild.matches(sel)),
+          secondIsWidget: Boolean(ed.children[1] && ed.children[1].matches(sel))
+        };
+      }, item.sel);
+      assert.deepEqual(res, { count: 1, firstIsDiv: true, secondIsWidget: true }, `ArrowUp en ${item.sel}`);
+    }
+
+    // ArrowUp en línea 2 de code-widget NO debe insertar línea arriba
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertCodeWidgetWithLang('javascript');
+      const w = ed.querySelector('.code-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const ta = w.querySelector('textarea.code-input-layer');
+      ta.value = 'linea 1\nlinea 2';
+      ta.focus();
+      ta.setSelectionRange(10, 10);
+    });
+    await key('Up');
+    const staysInCode = await run(() => getActiveEditor().firstElementChild?.classList.contains('code-widget'));
+    assert.equal(staysInCode, true);
+
+    // Dead caret (editor, 0) + Enter inserta línea arriba
+    await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(ed, 0);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    await key('Enter');
+    const deadCaretRes = await run(() => ({
+      firstIsDiv: Boolean(getActiveEditor().firstElementChild?.tagName === 'DIV' && !getActiveEditor().firstElementChild?.classList.contains('table-widget')),
+      secondIsTable: Boolean(getActiveEditor().children[1]?.classList.contains('table-widget'))
+    }));
+    assert.deepEqual(deadCaretRes, { firstIsDiv: true, secondIsTable: true });
+
+    // Clic en padding superior del editor reinserta línea arriba
+    const topClickRes = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const rect = w.getBoundingClientRect();
+      ed.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: rect.left + 10, clientY: rect.top - 2, bubbles: true, cancelable: true }));
+      return {
+        firstIsDiv: Boolean(ed.firstElementChild?.tagName === 'DIV' && !ed.firstElementChild?.classList.contains('table-widget')),
+        secondIsTable: Boolean(ed.children[1]?.classList.contains('table-widget'))
+      };
+    });
+    assert.deepEqual(topClickRes, { firstIsDiv: true, secondIsTable: true });
+  });
+  await check('REQ-01: Vista dividida, ida y vuelta Markdown y bloqueo de repetición', async () => {
+    try {
+      await run(() => {
+        if (!appState.splitView) toggleSplitView();
+        selectEditingPane(true);
+        createNewTab();
+        const ed = document.getElementById('splitSheetEditor');
+        ed.focus();
+        insertTableInSheet();
+        const w = ed.querySelector('.table-widget');
+        while (w.previousSibling) w.previousSibling.remove();
+        const line1 = document.createElement('div');
+        line1.innerHTML = '<br>';
+        ed.insertBefore(line1, w);
+        handleLiveSheetInput(true);
+        flushPendingHistory(getActiveTab().id);
+        recordHistorySnapshotNow(getActiveTab().id, ed.innerHTML);
+        ed.focus();
+        const r = document.createRange();
+        r.setStart(line1, 0);
+        r.collapse(true);
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      });
+      await key('Delete');
+      const splitAfterDel = await run(() => {
+        const ed = document.getElementById('splitSheetEditor');
+        return Boolean(ed.firstElementChild?.classList.contains('table-widget'));
+      });
+      assert.equal(splitAfterDel, true);
+      await key('Z', ['control']);
+      const splitAfterUndo = await run(() => {
+        const ed = document.getElementById('splitSheetEditor');
+        return {
+          firstIsDiv: Boolean(ed.firstElementChild?.tagName === 'DIV' && !ed.firstElementChild?.classList.contains('table-widget')),
+          tableCount: ed.querySelectorAll('.table-widget').length
+        };
+      });
+      assert.deepEqual(splitAfterUndo, { firstIsDiv: true, tableCount: 1 });
+      await key('Y', ['control']);
+      const splitTopClick = await run(() => {
+        const ed = document.getElementById('splitSheetEditor');
+        const w = ed.querySelector('.table-widget');
+        const rect = w.getBoundingClientRect();
+        ed.dispatchEvent(new MouseEvent('mousedown', { button: 0, clientX: rect.left + 10, clientY: rect.top - 2, bubbles: true, cancelable: true }));
+        return Boolean(ed.firstElementChild?.tagName === 'DIV' && !ed.firstElementChild?.classList.contains('table-widget'));
+      });
+      assert.equal(splitTopClick, true);
+    } finally {
+      await run(() => {
+        if (appState.splitView) toggleSplitView();
+        selectEditingPane(false);
+      });
+    }
+
+    // Ida y vuelta Markdown con widget como primer hijo
+    for (const sel of ['.table-widget', '.code-widget', '.math-widget', '.diagram-widget']) {
+      const ok = await run((widgetSel) => {
+        createNewTab();
+        const ed = getActiveEditor();
+        ed.focus();
+        if (widgetSel === '.table-widget') insertTableInSheet();
+        else if (widgetSel === '.code-widget') insertCodeWidgetWithLang('javascript');
+        else if (widgetSel === '.math-widget') insertMathWidgetInSheet('x^2', 'math');
+        else if (widgetSel === '.diagram-widget') insertDiagramInSheet();
+        const w = ed.querySelector(widgetSel);
+        while (w.previousSibling) w.previousSibling.remove();
+        const md = convertTabHtmlToMarkdown(ed.innerHTML, 'test-req01');
+        const backHtml = convertMarkdownToTabHtml(md);
+        const box = document.createElement('div');
+        box.innerHTML = backHtml;
+        return Boolean(box.querySelector(widgetSel));
+      }, sel);
+      assert.equal(ok, true, `Roundtrip Markdown falló para ${sel} como primer hijo`);
+    }
+
+    // Bloqueo de repetición (repeat: true) en borrado de widget y diagrama
+    const repeatRes = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      insertTableInSheet();
+      const w = ed.querySelector('.table-widget');
+      while (w.previousSibling) w.previousSibling.remove();
+      const after = document.createElement('div');
+      after.innerHTML = '<br>';
+      ed.appendChild(after);
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(after, 0);
+      r.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true, repeat: true }));
+      const tableSurvived = ed.querySelectorAll('.table-widget').length === 1;
+
+      createNewTab();
+      const ed2 = getActiveEditor();
+      ed2.focus();
+      insertDiagramInSheet();
+      const dw = ed2.querySelector('.diagram-widget');
+      const diagId = dw.dataset.diagramId;
+      addShapeToDiagram(diagId, 'rect');
+      const stBefore = parseDiagramState(dw);
+      const shapeCountBefore = stBefore.shapes.length;
+      setActiveDiagramFocus(diagId);
+      const rt = getDiagramRuntime(diagId);
+      rt.selectedShapeId = stBefore.shapes[0].id;
+      document.body.focus();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true, repeat: true }));
+      const shapeCountAfter = parseDiagramState(ed2.querySelector('.diagram-widget')).shapes.length;
+      return { tableSurvived, shapeCountBefore, shapeCountAfter };
+    });
+    assert.equal(repeatRes.tableSurvived, true);
+    assert.equal(repeatRes.shapeCountAfter, repeatRes.shapeCountBefore);
+  });
   assert.deepEqual(errors, []);
 };
