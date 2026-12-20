@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const { configureSpelling, spellingMenuItems } = require('./spelling');
+const { createWindowStateManager, MIN_WIDTH, MIN_HEIGHT } = require('./window-state');
 const { randomUUID } = require('crypto');
 
 const MAX_NOTE_BYTES = 20 * 1024 * 1024;
@@ -72,18 +73,27 @@ function writeNoteFile(destination, content) {
 }
 
 let mainWindow = null;
+let windowState = null;
 if (process.platform === 'win32') app.setAppUserModelId('com.simplepad.app');
 
 function createWindow() {
+  windowState = createWindowStateManager({
+    stateFilePath: path.join(app.getPath('userData'), 'window-state.json'),
+    getDisplays: () => screen.getAllDisplays(),
+    getPrimaryDisplay: () => screen.getPrimaryDisplay()
+  });
+  const initial = windowState.getInitialState();
   mainWindow = new BrowserWindow({
-    width: 1240,
-    height: 800,
-    minWidth: 760,
-    minHeight: 520,
+    x: initial.bounds.x,
+    y: initial.bounds.y,
+    width: initial.bounds.width,
+    height: initial.bounds.height,
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT,
     title: 'Simple Pad',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     backgroundColor: '#f4f4f5',
-    show: true,
+    show: !initial.isMaximized,
     autoHideMenuBar: true,
     frame: false,
     webPreferences: {
@@ -95,9 +105,20 @@ function createWindow() {
       spellcheck: true
     }
   });
+  windowState.manage(mainWindow);
+
+  const notifyWindowState = () => {
+    if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send('window:state', { isMaximized: mainWindow.isMaximized() });
+    }
+  };
+  mainWindow.on('maximize', notifyWindowState);
+  mainWindow.on('unmaximize', notifyWindowState);
+  mainWindow.webContents.on('did-finish-load', notifyWindowState);
 
   mainWindow.on('closed', () => {
     rendererOpenReady = false;
+    windowState = null;
     mainWindow = null;
   });
 
@@ -169,9 +190,14 @@ ipcMain.on('window:minimize', () => {
 
 ipcMain.on('window:toggleMaximize', () => {
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  if (mainWindow.isMaximized()) mainWindow.unmaximize();
+  if (windowState) windowState.toggleMaximize(mainWindow);
+  else if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
 });
+
+ipcMain.handle('window:getState', () => ({
+  isMaximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized())
+}));
 
 ipcMain.on('window:close', () => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();

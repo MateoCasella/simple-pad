@@ -59,13 +59,30 @@ async function checkWindow(win) {
     await run(name => document.querySelector('button[onclick*="setUiStyle(\'' + name + '\')"]').click(), style);
   }
 
+  function assertCentered(bounds, workArea, label) {
+    const leftMargin = bounds.x - workArea.x;
+    const rightMargin = (workArea.x + workArea.width) - (bounds.x + bounds.width);
+    const topMargin = bounds.y - workArea.y;
+    const bottomMargin = (workArea.y + workArea.height) - (bounds.y + bounds.height);
+    assert.ok(Math.abs(leftMargin - rightMargin) <= 6, label + ' (horizontal): ' + leftMargin + ' vs ' + rightMargin);
+    assert.ok(Math.abs(topMargin - bottomMargin) <= 6, label + ' (vertical): ' + topMargin + ' vs ' + bottomMargin);
+  }
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { screen } = require('electron');
+  const expectedBoundsPath = path.join(app.getPath('userData'), 'expected-frame-bounds.json');
+
   let points = await frame('modern');
   if (phase === 'first') {
+    const wa = screen.getDisplayMatching(win.getBounds()).workArea;
+    assertCentered(win.getBounds(), wa, 'La ventana inicial debe estar centrada');
     clickAt(points[3]);
     await waitFor(() => win.isMaximized(), 'El botón Maximizar no maximizó la ventana');
     points = await frame('modern');
     clickAt(points[3]);
     await waitFor(() => !win.isMaximized(), 'El botón Maximizar no restauró la ventana');
+    await delay(120);
+    assertCentered(win.getBounds(), wa, 'La ventana restaurada debe seguir centrada');
     points = await frame('modern');
     clickAt(points[2]);
     await waitFor(() => win.isMinimized(), 'El botón Minimizar no minimizó la ventana');
@@ -78,7 +95,25 @@ async function checkWindow(win) {
     const loaded = once(contents, 'did-finish-load');
     contents.reload();
     await loaded;
+    const customW = Math.min(920, Math.max(760, wa.width - 120));
+    const customH = Math.min(600, Math.max(520, wa.height - 100));
+    win.setBounds({
+      x: wa.x + Math.min(40, Math.max(12, Math.round((wa.width - customW) * 0.2))),
+      y: wa.y + Math.min(40, Math.max(12, Math.round((wa.height - customH) * 0.2))),
+      width: customW,
+      height: customH
+    });
+    await delay(220);
+    fs.writeFileSync(expectedBoundsPath, JSON.stringify(win.getBounds()), 'utf8');
     points = await frame('modern');
+  } else if (phase === 'restart' && fs.existsSync(expectedBoundsPath)) {
+    const expected = JSON.parse(fs.readFileSync(expectedBoundsPath, 'utf8'));
+    const actual = win.getBounds();
+    assert.equal(win.isMaximized(), false, 'El reinicio debe abrir restaurado');
+    for (const key of ['x', 'y', 'width', 'height']) {
+      assert.ok(Math.abs(actual[key] - expected[key]) <= 6,
+        'Geometría persistida distinta en ' + key + ': ' + actual[key] + ' vs ' + expected[key]);
+    }
   }
   const closed = once(win, 'closed');
   clickAt(points[4]);

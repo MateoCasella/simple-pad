@@ -15,5 +15,9 @@ contextBridge.exposeInMainWorld('simplePadDesktop', {
   },
   minimize: () => ipcRenderer.send('window:minimize'),
   toggleMaximize: () => ipcRenderer.send('window:toggleMaximize'),
-  close: () => ipcRenderer.send('window:close')
+  close: () => ipcRenderer.send('window:close'),
+  getWindowState: () => ipcRenderer.invoke('window:getState'),
+  onWindowStateChange: callback => {
+    ipcRenderer.on('window:state', (_event, state) => callback(state));
+  }
 });

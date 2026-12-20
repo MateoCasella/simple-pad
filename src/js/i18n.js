@@ -195,6 +195,7 @@
         button.textContent = jsonActionLabel(button.dataset.jsonAction);
       });
       refreshSpellingPreferences();
+      if (typeof syncDesktopWindowControls === 'function') syncDesktopWindowControls();
 
       // Update checkmarks in Formato -> Idioma
       const chkEs = document.getElementById('checkLangEs');

@@ -925,6 +925,30 @@
       closeScienceAutocomplete();
     }, true);
 
+    function syncDesktopWindowControls(isMaximized = Boolean(window.__simplePadMaximized)) {
+      const maximized = Boolean(isMaximized);
+      window.__simplePadMaximized = maximized;
+      const isEn = typeof appState === 'object' && appState.lang === 'en';
+      const minBtn = document.querySelector('.win-ctrl-min');
+      if (minBtn) {
+        minBtn.title = isEn ? 'Minimize' : 'Minimizar';
+        minBtn.setAttribute('aria-label', 'Minimize');
+      }
+      const closeBtn = document.querySelector('.win-ctrl-close');
+      if (closeBtn) {
+        closeBtn.title = isEn ? 'Close' : 'Cerrar';
+        closeBtn.setAttribute('aria-label', 'Close');
+      }
+      const maxBtn = document.getElementById('desktopMaximizeBtn') || document.querySelector('.win-ctrl-max');
+      if (!maxBtn) return;
+      maxBtn.dataset.maximized = maximized ? 'true' : 'false';
+      maxBtn.title = maximized ? (isEn ? 'Restore' : 'Restaurar') : (isEn ? 'Maximize' : 'Maximizar');
+      maxBtn.setAttribute('aria-label', maximized ? 'Restore' : 'Maximize');
+      maxBtn.innerHTML = maximized
+        ? '<svg class="w-2.5 h-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.25"><path d="M3.5 3.5V1.8h6.7v6.7H8.5"></path><rect x="1.8" y="3.5" width="6.7" height="6.7"></rect></svg>'
+        : '<svg class="w-2.5 h-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="8" height="8"></rect></svg>';
+    }
+
     function bootSimplePad() {
       if (window.simplePadDesktop?.version) {
         document.getElementById('appVersion').textContent = window.simplePadDesktop.version;
@@ -932,12 +956,23 @@
       loadSavedTabs();
       applyTheme();
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
+      syncDesktopWindowControls(false);
       renderAll();
       if (window.ResizeObserver) {
         const edForObs = document.getElementById('liveSheetEditor');
         if (edForObs) {
           new ResizeObserver(() => scheduleLineNumbersUpdate()).observe(edForObs);
         }
+      }
+      if (window.simplePadDesktop?.onWindowStateChange) {
+        window.simplePadDesktop.onWindowStateChange(state => {
+          syncDesktopWindowControls(Boolean(state && state.isMaximized));
+        });
+      }
+      if (window.simplePadDesktop?.getWindowState) {
+        window.simplePadDesktop.getWindowState().then(state => {
+          syncDesktopWindowControls(Boolean(state && state.isMaximized));
+        }).catch(() => {});
       }
       if (window.simplePadDesktop?.onOpenFile) {
         window.simplePadDesktop.onOpenFile(file => {
