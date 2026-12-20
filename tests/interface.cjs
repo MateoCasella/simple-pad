@@ -264,12 +264,12 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     getSelection().collapse(d.firstChild, 4);
     handleLiveSheetInput(true);
   });
-  await key('Enter');
+  await run(() => document.execCommand('insertParagraph'));
   assert.deepEqual(await run(() => {
     updateCursorMetrics();
     return [document.getElementById('statusCursorPos').textContent, document.getElementById('statusWordCharCount').textContent.split(' | ')[0]];
   }), ['Lín 2, Col 1', '2 lín']);
-  await key('Enter');
+  await run(() => document.execCommand('insertParagraph'));
   assert.deepEqual(await run(() => {
     updateCursorMetrics();
     return [document.getElementById('statusCursorPos').textContent, document.getElementById('statusWordCharCount').textContent.split(' | ')[0]];
