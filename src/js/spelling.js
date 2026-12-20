@@ -1,4 +1,5 @@
     const AUTOCORRECT_DICT = {
+      // Existing core Spanish & English entries
       'tambien': 'también', 'despues': 'después', 'ademas': 'además',
       'codigo': 'código', 'codigos': 'códigos', 'numero': 'número', 'numeros': 'números',
       'pagina': 'página', 'paginas': 'páginas', 'rapido': 'rápido', 'rapida': 'rápida',
@@ -24,7 +25,247 @@
       'qeu': 'que', 'porq': 'porque', 'exaustivo': 'exhaustivo', 'pizzara': 'pizarra',
       'remplazo': 'reemplazo', 'componete': 'componente', 'elminar': 'eliminar',
       'nesecito': 'necesito', 'grasias': 'gracias', 'porfavor': 'por favor',
-      'teh': 'the', 'recieve': 'receive', 'seperate': 'separate', 'definately': 'definitely', 'writting': 'writing'
+      'teh': 'the', 'recieve': 'receive', 'seperate': 'separate', 'definately': 'definitely', 'writting': 'writing',
+
+      // Adverbs, connectors, time/place & days
+      'aca': 'acá', 'alla': 'allá', 'ahi': 'ahí', 'alli': 'allí',
+      'atras': 'atrás', 'detras': 'detrás', 'jamas': 'jamás',
+      'quizas': 'quizás', 'quiza': 'quizá', 'recien': 'recién',
+      'algun': 'algún', 'ningun': 'ningún', 'segun': 'según', 'comun': 'común',
+      'traves': 'través', 'demas': 'demás',
+      'miercoles': 'miércoles', 'sabado': 'sábado', 'sabados': 'sábados',
+
+      // Imperfects & conditionals
+      'habias': 'habías', 'habian': 'habían', 'habiamos': 'habíamos',
+      'habria': 'habría', 'habrias': 'habrías', 'habrian': 'habrían', 'habriamos': 'habríamos',
+      'tenias': 'tenías', 'tenian': 'tenían', 'teniamos': 'teníamos',
+      'tendria': 'tendría', 'tendrias': 'tendrías', 'tendrian': 'tendrían', 'tendriamos': 'tendríamos',
+      'podia': 'podía', 'podias': 'podías', 'podian': 'podían', 'podiamos': 'podíamos',
+      'podrias': 'podrías', 'podrian': 'podrían', 'podriamos': 'podríamos',
+      'debia': 'debía', 'debias': 'debías', 'debian': 'debían', 'debiamos': 'debíamos',
+      'deberias': 'deberías', 'deberian': 'deberían', 'deberiamos': 'deberíamos',
+      'estarias': 'estarías', 'estarian': 'estarían', 'estariamos': 'estaríamos', 'estabamos': 'estábamos',
+      'serian': 'serían', 'seriamos': 'seríamos', 'eramos': 'éramos', 'ibamos': 'íbamos',
+      'queria': 'quería', 'querias': 'querías', 'querian': 'querían', 'queriamos': 'queríamos',
+      'querria': 'querría', 'querrias': 'querrías', 'querrian': 'querrían', 'querriamos': 'querríamos',
+      'sabian': 'sabían', 'sabiamos': 'sabíamos',
+      'sabria': 'sabría', 'sabrias': 'sabrías', 'sabrian': 'sabrían', 'sabriamos': 'sabríamos',
+      'haria': 'haría', 'harias': 'harías', 'harian': 'harían', 'hariamos': 'haríamos',
+      'hacias': 'hacías', 'hacian': 'hacían', 'haciamos': 'hacíamos',
+      'decia': 'decía', 'decias': 'decías', 'decian': 'decían', 'deciamos': 'decíamos',
+      'diria': 'diría', 'dirias': 'dirías', 'dirian': 'dirían', 'diriamos': 'diríamos',
+      'venian': 'venían', 'veniamos': 'veníamos',
+      'vendria': 'vendría', 'vendrias': 'vendrías', 'vendrian': 'vendrían', 'vendriamos': 'vendríamos',
+      'veia': 'veía', 'veias': 'veías', 'veian': 'veían', 'veiamos': 'veíamos',
+      'daria': 'daría', 'darias': 'darías', 'darian': 'darían', 'dariamos': 'daríamos',
+      'pondria': 'pondría', 'pondrian': 'pondrían', 'saldria': 'saldría', 'saldrian': 'saldrían',
+      'gustaria': 'gustaría', 'gustarian': 'gustarían', 'faltaria': 'faltaría',
+      'parecia': 'parecía', 'parecian': 'parecían', 'existia': 'existía', 'existian': 'existían',
+      'seguia': 'seguía', 'seguian': 'seguían', 'pedia': 'pedía', 'pedian': 'pedían',
+      'vivia': 'vivía', 'vivian': 'vivían', 'sentia': 'sentía', 'sentian': 'sentían',
+      'conocia': 'conocía', 'conocian': 'conocían', 'creia': 'creía', 'creian': 'creían',
+      'solia': 'solía', 'solian': 'solían',
+
+      // Present están & futures
+      'estan': 'están', 'estara': 'estará', 'estaran': 'estarán', 'seran': 'serán',
+      'tendra': 'tendrá', 'tendran': 'tendrán', 'tendre': 'tendré', 'tendras': 'tendrás',
+      'hara': 'hará', 'haran': 'harán', 'hare': 'haré', 'haras': 'harás',
+      'podra': 'podrá', 'podran': 'podrán', 'podre': 'podré', 'podras': 'podrás',
+      'debera': 'deberá', 'deberan': 'deberán', 'habra': 'habrá', 'habran': 'habrán',
+      'dira': 'dirá', 'diran': 'dirán', 'dire': 'diré', 'daran': 'darán', 'dare': 'daré',
+      'veran': 'verán', 'vere': 'veré',
+      'vendra': 'vendrá', 'vendran': 'vendrán', 'vendre': 'vendré',
+      'saldra': 'saldrá', 'saldran': 'saldrán', 'saldre': 'saldré',
+      'pondra': 'pondrá', 'pondran': 'pondrán', 'pondre': 'pondré',
+      'sabra': 'sabrá', 'sabran': 'sabrán', 'sabre': 'sabré',
+      'querra': 'querrá', 'querran': 'querrán',
+      'permitira': 'permitirá', 'permitiran': 'permitirán',
+      'quedara': 'quedará', 'quedaran': 'quedarán',
+      'mostrara': 'mostrará', 'mostraran': 'mostrarán',
+      'seguira': 'seguirá', 'seguiran': 'seguirán',
+      'existira': 'existirá', 'volvera': 'volverá', 'volveran': 'volverán',
+
+      // Unambiguous -er/-ir preterites (-ió, -yó)
+      'salio': 'salió', 'comio': 'comió', 'vivio': 'vivió', 'escribio': 'escribió',
+      'recibio': 'recibió', 'volvio': 'volvió', 'pidio': 'pidió', 'abrio': 'abrió',
+      'subio': 'subió', 'decidio': 'decidió', 'respondio': 'respondió', 'entendio': 'entendió',
+      'aprendio': 'aprendió', 'perdio': 'perdió', 'ocurrio': 'ocurrió', 'permitio': 'permitió',
+      'eligio': 'eligió', 'siguio': 'siguió', 'parecio': 'pareció', 'crecio': 'creció',
+      'nacio': 'nació', 'murio': 'murió', 'conocio': 'conoció', 'aparecio': 'apareció',
+      'desaparecio': 'desapareció', 'ofrecio': 'ofreció', 'cumplio': 'cumplió', 'definio': 'definió',
+      'resolvio': 'resolvió', 'corrigio': 'corrigió', 'añadio': 'añadió', 'existio': 'existió',
+      'insistio': 'insistió', 'consiguio': 'consiguió',
+      'leyo': 'leyó', 'cayo': 'cayó', 'oyo': 'oyó',
+      'construyo': 'construyó', 'incluyo': 'incluyó', 'destruyo': 'destruyó',
+      'sustituyo': 'sustituyó', 'concluyo': 'concluyó', 'contribuyo': 'contribuyó', 'distribuyo': 'distribuyó',
+
+      // Nouns in -sión, -ón & common -ción
+      'sesion': 'sesión', 'conclusion': 'conclusión', 'conexion': 'conexión',
+      'confusion': 'confusión', 'conversion': 'conversión', 'decision': 'decisión',
+      'difusion': 'difusión', 'dimension': 'dimensión', 'discusion': 'discusión',
+      'division': 'división', 'emision': 'emisión', 'exclusion': 'exclusión',
+      'expansion': 'expansión', 'expresion': 'expresión', 'extension': 'extensión',
+      'fusion': 'fusión', 'impresion': 'impresión', 'inclusion': 'inclusión',
+      'inversion': 'inversión', 'mision': 'misión', 'ocasion': 'ocasión',
+      'omision': 'omisión', 'opinion': 'opinión', 'pasion': 'pasión',
+      'pension': 'pensión', 'posesion': 'posesión', 'precision': 'precisión',
+      'presion': 'presión', 'profesion': 'profesión', 'progresion': 'progresión',
+      'provision': 'provisión', 'recursion': 'recursión', 'reflexion': 'reflexión',
+      'regresion': 'regresión', 'revision': 'revisión', 'sucesion': 'sucesión',
+      'supervision': 'supervisión', 'suspension': 'suspensión', 'television': 'televisión',
+      'tension': 'tensión', 'transmision': 'transmisión', 'union': 'unión',
+      'vision': 'visión', 'gestion': 'gestión', 'cuestion': 'cuestión',
+      'razon': 'razón', 'region': 'región', 'avion': 'avión', 'camion': 'camión',
+      'corazon': 'corazón', 'raton': 'ratón', 'millon': 'millón', 'campeon': 'campeón',
+      'rincon': 'rincón', 'cajon': 'cajón', 'salon': 'salón', 'balcon': 'balcón',
+      'jabon': 'jabón', 'limon': 'limón', 'algodon': 'algodón', 'carbon': 'carbón',
+      'carton': 'cartón', 'pantalon': 'pantalón', 'sillon': 'sillón', 'buzon': 'buzón',
+      'pulmon': 'pulmón', 'leon': 'león',
+      'accion': 'acción', 'solucion': 'solución', 'cancion': 'canción', 'seccion': 'sección',
+      'direccion': 'dirección', 'correccion': 'corrección', 'atencion': 'atención',
+      'descripcion': 'descripción', 'relacion': 'relación', 'condicion': 'condición',
+      'posicion': 'posición', 'situacion': 'situación', 'operacion': 'operación',
+      'creacion': 'creación', 'produccion': 'producción', 'educacion': 'educación',
+      'comunicacion': 'comunicación', 'organizacion': 'organización',
+      'investigacion': 'investigación', 'presentacion': 'presentación',
+      'documentacion': 'documentación', 'programacion': 'programación',
+      'implementacion': 'implementación', 'instalacion': 'instalación',
+      'actualizacion': 'actualización', 'validacion': 'validación',
+      'verificacion': 'verificación', 'notificacion': 'notificación',
+      'modificacion': 'modificación', 'eliminacion': 'eliminación',
+      'ubicacion': 'ubicación', 'seleccion': 'selección', 'coleccion': 'colección',
+      'construccion': 'construcción', 'instruccion': 'instrucción',
+      'introduccion': 'introducción', 'traduccion': 'traducción',
+      'reduccion': 'reducción', 'proteccion': 'protección', 'reaccion': 'reacción',
+      'redaccion': 'redacción', 'leccion': 'lección', 'fraccion': 'fracción',
+      'ecuacion': 'ecuación', 'oracion': 'oración', 'estacion': 'estación',
+      'habitacion': 'habitación', 'nacion': 'nación',
+
+      // Esdrújulas, graves con tilde, hiatos & unambiguous ñ words
+      'parrafo': 'párrafo', 'parrafos': 'párrafos',
+      'mayuscula': 'mayúscula', 'mayusculas': 'mayúsculas',
+      'minuscula': 'minúscula', 'minusculas': 'minúsculas',
+      'caracter': 'carácter', 'subtitulo': 'subtítulo', 'subtitulos': 'subtítulos',
+      'simbolos': 'símbolos', 'indices': 'índices',
+      'parametro': 'parámetro', 'parametros': 'parámetros', 'estandares': 'estándares',
+      'graficos': 'gráficos', 'grafica': 'gráfica', 'graficas': 'gráficas',
+      'logico': 'lógico', 'logicos': 'lógicos', 'logicas': 'lógicas',
+      'tecnicos': 'técnicos', 'tecnicas': 'técnicas',
+      'basicos': 'básicos', 'basicas': 'básicas',
+      'automaticos': 'automáticos', 'automaticas': 'automáticas',
+      'dinamico': 'dinámico', 'dinamica': 'dinámica', 'dinamicos': 'dinámicos', 'dinamicas': 'dinámicas',
+      'estatico': 'estático', 'estatica': 'estática', 'estaticos': 'estáticos', 'estaticas': 'estáticas',
+      'sintetico': 'sintético', 'sintetica': 'sintética',
+      'semantico': 'semántico', 'semantica': 'semántica',
+      'jerarquico': 'jerárquico', 'jerarquica': 'jerárquica',
+      'numerico': 'numérico', 'numerica': 'numérica', 'numericos': 'numéricos', 'numericas': 'numéricas',
+      'alfabetico': 'alfabético', 'alfabetica': 'alfabética',
+      'geometrico': 'geométrico', 'geometrica': 'geométrica',
+      'simetrico': 'simétrico', 'simetrica': 'simétrica',
+      'electrico': 'eléctrico', 'electrica': 'eléctrica', 'electricos': 'eléctricos', 'electricas': 'eléctricas',
+      'electronico': 'electrónico', 'electronica': 'electrónica', 'electronicos': 'electrónicos', 'electronicas': 'electrónicas',
+      'mecanico': 'mecánico', 'mecanica': 'mecánica',
+      'quimico': 'químico', 'quimica': 'química', 'quimicos': 'químicos', 'quimicas': 'químicas',
+      'fisico': 'físico', 'fisica': 'física', 'fisicos': 'físicos', 'fisicas': 'físicas',
+      'matematico': 'matemático', 'matematica': 'matemática', 'matematicos': 'matemáticos', 'matematicas': 'matemáticas',
+      'cientifico': 'científico', 'cientifica': 'científica', 'cientificos': 'científicos', 'cientificas': 'científicas',
+      'estadistico': 'estadístico', 'estadisticos': 'estadísticos', 'estadisticas': 'estadísticas',
+      'historico': 'histórico', 'historica': 'histórica', 'historicos': 'históricos', 'historicas': 'históricas',
+      'economico': 'económico', 'economica': 'económica', 'economicos': 'económicos', 'economicas': 'económicas',
+      'politico': 'político', 'politica': 'política', 'politicos': 'políticos', 'politicas': 'políticas',
+      'academico': 'académico', 'academica': 'académica', 'academicos': 'académicos', 'academicas': 'académicas',
+      'clasico': 'clásico', 'clasica': 'clásica', 'clasicos': 'clásicos', 'clasicas': 'clásicas',
+      'tipico': 'típico', 'tipica': 'típica', 'tipicos': 'típicos', 'tipicas': 'típicas',
+      'unicos': 'únicos', 'unicas': 'únicas', 'ultimos': 'últimos', 'ultimas': 'últimas',
+      'proximos': 'próximos', 'proximas': 'próximas',
+      'minima': 'mínima', 'minimos': 'mínimos', 'minimas': 'mínimas',
+      'maxima': 'máxima', 'maximos': 'máximos', 'maximas': 'máximas',
+      'optimo': 'óptimo', 'optima': 'óptima', 'optimos': 'óptimos', 'optimas': 'óptimas',
+      'rapidos': 'rápidos', 'rapidas': 'rápidas',
+      'invalida': 'inválida', 'invalidos': 'inválidos', 'invalidas': 'inválidas',
+      'validos': 'válidos', 'validas': 'válidas',
+      'publicos': 'públicos', 'practicos': 'prácticos', 'especificos': 'específicos',
+      'faciles': 'fáciles', 'dificiles': 'difíciles',
+      'util': 'útil', 'utiles': 'útiles', 'inutil': 'inútil', 'inutiles': 'inútiles',
+      'agil': 'ágil', 'agiles': 'ágiles', 'fragil': 'frágil', 'fragiles': 'frágiles',
+      'debil': 'débil', 'debiles': 'débiles', 'habil': 'hábil', 'habiles': 'hábiles',
+      'movil': 'móvil', 'moviles': 'móviles', 'portatil': 'portátil', 'portatiles': 'portátiles',
+      'versatil': 'versátil', 'versatiles': 'versátiles', 'fertil': 'fértil',
+      'arbol': 'árbol', 'arboles': 'árboles', 'lapiz': 'lápiz', 'lapices': 'lápices',
+      'azucar': 'azúcar', 'album': 'álbum', 'lider': 'líder', 'lideres': 'líderes',
+      'cancer': 'cáncer', 'tunel': 'túnel', 'cesped': 'césped', 'huesped': 'huésped',
+      'carcel': 'cárcel', 'angel': 'ángel', 'angeles': 'ángeles', 'futbol': 'fútbol',
+      'dolar': 'dólar', 'dolares': 'dólares',
+      'examenes': 'exámenes', 'resumenes': 'resúmenes', 'imagenes': 'imágenes',
+      'origenes': 'orígenes', 'margenes': 'márgenes', 'ordenes': 'órdenes',
+      'jovenes': 'jóvenes', 'volumenes': 'volúmenes', 'regimen': 'régimen', 'regimenes': 'regímenes',
+      'guia': 'guía', 'guias': 'guías', 'via': 'vía', 'vias': 'vías', 'rio': 'río', 'rios': 'ríos',
+      'frio': 'frío', 'fria': 'fría', 'frios': 'fríos', 'frias': 'frías',
+      'vacio': 'vacío', 'vacia': 'vacía', 'vacios': 'vacíos', 'vacias': 'vacías',
+      'envio': 'envío', 'envios': 'envíos', 'desvio': 'desvío', 'desvios': 'desvíos',
+      'desafio': 'desafío', 'desafios': 'desafíos', 'pais': 'país', 'paises': 'países',
+      'raiz': 'raíz', 'raices': 'raíces', 'maiz': 'maíz', 'baul': 'baúl',
+      'oido': 'oído', 'oidos': 'oídos', 'caida': 'caída', 'caidas': 'caídas',
+      'leido': 'leído', 'leida': 'leída', 'traido': 'traído', 'traida': 'traída',
+      'creido': 'creído', 'reir': 'reír', 'oir': 'oír',
+      'teoria': 'teoría', 'teorias': 'teorías', 'energia': 'energía', 'energias': 'energías',
+      'categoria': 'categoría', 'categorias': 'categorías',
+      'mayoria': 'mayoría', 'mayorias': 'mayorías', 'minoria': 'minoría', 'minorias': 'minorías',
+      'bateria': 'batería', 'baterias': 'baterías', 'galeria': 'galería', 'galerias': 'galerías',
+      'libreria': 'librería', 'librerias': 'librerías', 'papeleria': 'papelería', 'ingenieria': 'ingeniería',
+      'tecnologia': 'tecnología', 'tecnologias': 'tecnologías',
+      'metodologia': 'metodología', 'metodologias': 'metodologías',
+      'biologia': 'biología', 'psicologia': 'psicología', 'filosofia': 'filosofía',
+      'geografia': 'geografía', 'ortografia': 'ortografía', 'tipografia': 'tipografía',
+      'fotografia': 'fotografía', 'fotografias': 'fotografías',
+      'biografia': 'biografía', 'bibliografia': 'bibliografía',
+      'economia': 'economía', 'autonomia': 'autonomía', 'anatomia': 'anatomía', 'astronomia': 'astronomía',
+      'garantia': 'garantía', 'garantias': 'garantías', 'companias': 'compañías',
+      'policia': 'policía', 'policias': 'policías', 'mercancia': 'mercancía', 'mercancias': 'mercancías',
+      'cercania': 'cercanía', 'sabiduria': 'sabiduría', 'alegria': 'alegría', 'fantasia': 'fantasía',
+      'poesia': 'poesía', 'melodia': 'melodía', 'armonia': 'armonía', 'ironia': 'ironía',
+      'empatia': 'empatía', 'simpatia': 'simpatía',
+      'telefono': 'teléfono', 'telefonos': 'teléfonos', 'microfono': 'micrófono', 'microfonos': 'micrófonos',
+      'musica': 'música', 'pelicula': 'película', 'peliculas': 'películas',
+      'articulo': 'artículo', 'articulos': 'artículos', 'vehiculo': 'vehículo', 'vehiculos': 'vehículos',
+      'obstaculo': 'obstáculo', 'obstaculos': 'obstáculos', 'espectaculo': 'espectáculo', 'espectaculos': 'espectáculos',
+      'vinculo': 'vínculo', 'vinculos': 'vínculos', 'circulo': 'círculo', 'circulos': 'círculos',
+      'triangulo': 'triángulo', 'triangulos': 'triángulos', 'rectangulo': 'rectángulo', 'rectangulos': 'rectángulos',
+      'angulo': 'ángulo', 'angulos': 'ángulos', 'calculos': 'cálculos',
+      'capitulo': 'capítulo', 'capitulos': 'capítulos', 'proposito': 'propósito', 'propositos': 'propósitos',
+      'depositos': 'depósitos', 'habitos': 'hábitos', 'exito': 'éxito', 'exitos': 'éxitos',
+      'credito': 'crédito', 'creditos': 'créditos', 'debito': 'débito', 'debitos': 'débitos',
+      'trafico': 'tráfico', 'catalogos': 'catálogos', 'dialogo': 'diálogo', 'dialogos': 'diálogos',
+      'hipotesis': 'hipótesis', 'parentesis': 'paréntesis', 'enfasis': 'énfasis', 'busquedas': 'búsquedas',
+      'camara': 'cámara', 'camaras': 'cámaras', 'lampara': 'lámpara', 'lamparas': 'lámparas',
+      'maquina': 'máquina', 'maquinas': 'máquinas', 'lagrima': 'lágrima', 'lagrimas': 'lágrimas',
+      'platano': 'plátano', 'platanos': 'plátanos', 'oceano': 'océano', 'oceanos': 'océanos',
+      'oxigeno': 'oxígeno', 'hidrogeno': 'hidrógeno', 'nitrogeno': 'nitrógeno',
+      'atomo': 'átomo', 'atomos': 'átomos', 'molecula': 'molécula', 'moleculas': 'moléculas',
+      'celula': 'célula', 'celulas': 'células', 'organo': 'órgano', 'organos': 'órganos',
+      'musculo': 'músculo', 'musculos': 'músculos', 'estomago': 'estómago', 'higado': 'hígado',
+      'menu': 'menú', 'menus': 'menús', 'cafe': 'café', 'cafes': 'cafés', 'sofa': 'sofá',
+      'interes': 'interés', 'ingles': 'inglés', 'frances': 'francés', 'portugues': 'portugués',
+      'japones': 'japonés', 'aleman': 'alemán', 'catalan': 'catalán',
+      'pestanas': 'pestañas', 'pestania': 'pestaña', 'espanol': 'español', 'espanola': 'española',
+      'tamano': 'tamaño', 'tamanos': 'tamaños', 'diseno': 'diseño', 'disenos': 'diseños',
+      'contrasena': 'contraseña', 'contrasenas': 'contraseñas',
+      'pequeno': 'pequeño', 'pequena': 'pequeña', 'pequenos': 'pequeños', 'pequenas': 'pequeñas',
+      'senal': 'señal', 'senales': 'señales', 'senalar': 'señalar', 'manana': 'mañana',
+      'otono': 'otoño', 'sueno': 'sueño', 'suenos': 'sueños', 'dueno': 'dueño', 'duena': 'dueña',
+      'ensenanza': 'enseñanza', 'companero': 'compañero', 'companera': 'compañera',
+      'companeros': 'compañeros', 'cumpleanos': 'cumpleaños', 'desempeno': 'desempeño'
+    };
+
+    const SPANISH_CION_EXCLUSIONS = new Set(['scion', 'suspicion', 'coercion']);
+    const SPANISH_INTERROGATIVES = {
+      que: 'qué', como: 'cómo', cuando: 'cuándo', donde: 'dónde', adonde: 'adónde',
+      cual: 'cuál', cuales: 'cuáles', quien: 'quién', quienes: 'quiénes',
+      cuanto: 'cuánto', cuanta: 'cuánta', cuantos: 'cuántos', cuantas: 'cuántas'
+    };
+    const SPANISH_EXCLAMATIVES = {
+      que: 'qué', como: 'cómo', quien: 'quién',
+      cuanto: 'cuánto', cuanta: 'cuánta', cuantos: 'cuántos', cuantas: 'cuántas'
     };
 
     function preserveWordCase(original, replacement) {
@@ -37,8 +278,7 @@
       return replacement;
     }
 
-    const ambiguousSpanishWords = new Set(['practica', 'seria', 'publico', 'publica', 'valido',
-      'grafico', 'modulo', 'numero', 'paginas', 'pagina', 'ultimo', 'tenia']);
+    const ambiguousSpanishWords = new Set(['practica', 'seria', 'publico', 'publica', 'valido']);
     const englishCorrections = new Set(['teh', 'recieve', 'seperate', 'definately', 'writting']);
 
     function isSpellingProseNode(node, editor) {
@@ -66,9 +306,50 @@
       }
     }
 
+    function tryAutocorrectAtCaret(editor, node, scanEndOffset, caretOffset) {
+      if (!node || node.nodeType !== Node.TEXT_NODE || !isSpellingProseNode(node, editor)) return false;
+      const match = node.data.slice(0, scanEndOffset).match(/(\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*)([.,;:!?)”"»\]}’'—–…]*)$/u);
+      if (!match) return false;
+      const rawWord = match[1];
+      const start = scanEndOffset - match[2].length - rawWord.length;
+      let matched = false;
+      let matchedStart = -1;
+      let matchedEnd = -1;
+      let matchedLineText = '';
+      spellingTokens(editor, (word, first, last, tokenStart, tokenEnd, lineText) => {
+        if (word === rawWord && first.node === node && last.node === node &&
+            first.offset + tokenStart - first.start === start) {
+          matched = true;
+          matchedStart = tokenStart;
+          matchedEnd = tokenEnd;
+          matchedLineText = lineText;
+          return true;
+        }
+        return false;
+      });
+      if (!matched) return false;
+      const fixed = suggestedSpelling(rawWord, { lineText: matchedLineText, start: matchedStart, end: matchedEnd });
+      if (!fixed || fixed === rawWord) return false;
+      const tab = getActiveTab();
+      if (!tab) return false;
+      const sel = window.getSelection();
+      flushPendingHistory(tab.id);
+      recordHistorySnapshotNow(tab.id, editor.innerHTML);
+      node.replaceData(start, rawWord.length, fixed);
+      if (sel) sel.collapse(node, caretOffset + fixed.length - rawWord.length);
+      syncSpellEditedHostState(node);
+      tab.html = editor.innerHTML;
+      recordHistorySnapshotNow(tab.id, editor.innerHTML);
+      return true;
+    }
+
     function runAutocorrectOnWordBoundary(event) {
       if (appState.spellingMode !== 'correct' || event.isComposing || cmdPaletteState.open) return;
-      if (event.inputType !== 'insertText' || !/^\s$/u.test(event.data || '')) return;
+      if (event.inputType !== 'insertText') return;
+      const data = event.data || '';
+      const isSpace = /^[\s\u00A0]$/u.test(data);
+      const isClosingPunct = /^[,;!?)\]\}”»—]$/u.test(data);
+      if (!isSpace && !isClosingPunct) return;
       const editor = getActiveEditor();
       if (!editor) return;
       const validTarget = event.target === editor ||
@@ -76,33 +357,47 @@
       if (!validTarget) return;
       const sel = window.getSelection();
       if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
-      const node = sel.anchorNode;
-      if (!node || node.nodeType !== Node.TEXT_NODE || !isSpellingProseNode(node, editor)) return;
+      tryAutocorrectAtCaret(
+        editor,
+        sel.anchorNode,
+        isSpace ? sel.anchorOffset - data.length : sel.anchorOffset,
+        sel.anchorOffset
+      );
+    }
 
-      // A trailing space confirms the token is complete (including filenames and URLs).
-      const position = sel.anchorOffset;
-      const match = node.data.slice(0, position - 1).match(/(\p{L}+)([.,;:!?)”"]*)$/u);
-      if (!match) return;
-      const rawWord = match[1], fixed = suggestedSpelling(rawWord);
-      if (!fixed) return;
-      const start = position - 1 - match[2].length - rawWord.length;
-      let prose = false;
-      spellingTokens(editor, (word, first, last, tokenStart) => {
-        prose = word === rawWord && first.node === node && last.node === node &&
-          first.offset + tokenStart - first.start === start;
-        return prose;
-      });
-      if (!prose) return;
-      const tab = getActiveTab();
-      flushPendingHistory(tab.id);
-      recordHistorySnapshotNow(tab.id, editor.innerHTML);
-      node.replaceData(start, rawWord.length, fixed);
-      sel.collapse(node, position + fixed.length - rawWord.length);
-      syncSpellEditedHostState(node);
-      recordHistorySnapshotNow(tab.id, editor.innerHTML);
+    function runAutocorrectBeforeLineBreak(event) {
+      if (appState.spellingMode !== 'correct' || event.isComposing || cmdPaletteState.open) return;
+      if (typeof wordAcState !== 'undefined' && wordAcState.open) return;
+      if (event.inputType !== 'insertParagraph' && event.inputType !== 'insertLineBreak') return;
+      const editor = getActiveEditor();
+      if (!editor) return;
+      const validTarget = event.target === editor ||
+        (event.target?.matches?.('td[contenteditable], th[contenteditable], .diagram-shape-text') && editor.contains(event.target));
+      if (!validTarget) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
+      tryAutocorrectAtCaret(editor, sel.anchorNode, sel.anchorOffset, sel.anchorOffset);
+    }
+
+    function runAutocorrectBeforeNavigationKey(event) {
+      if (appState.spellingMode !== 'correct' || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (cmdPaletteState.open) return;
+      if (typeof wordAcState !== 'undefined' && wordAcState.open) return;
+      if (typeof sciAcState !== 'undefined' && sciAcState.open) return;
+      const editor = getActiveEditor();
+      if (!editor) return;
+      if (event.target?.closest?.('.code-input-layer, .math-input-layer')) return;
+      const isEnterInEditor = event.key === 'Enter' && editor.contains(event.target);
+      const isTabInTableCell = event.key === 'Tab' && Boolean(event.target?.closest?.('td[contenteditable], th[contenteditable]')) && editor.contains(event.target);
+      if (!isEnterInEditor && !isTabInTableCell) return;
+      const sel = window.getSelection();
+      if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
+      tryAutocorrectAtCaret(editor, sel.anchorNode, sel.anchorOffset, sel.anchorOffset);
     }
 
     document.addEventListener('input', runAutocorrectOnWordBoundary, true);
+    document.addEventListener('beforeinput', runAutocorrectBeforeLineBreak, true);
+    document.addEventListener('keydown', runAutocorrectBeforeNavigationKey, true);
 
     const spellingLabels = {
       es: { title: 'Autocorrector ortográfico', mode: 'Modo', off: 'Desactivado', suggest: 'Solo sugerir', correct: 'Corregir al escribir', dictionary: 'Mi diccionario', add: 'Agregar', remove: 'Quitar', close: 'Cerrar', addWord: 'Agregar a mi diccionario', invalid: 'Escribí una palabra.', added: 'Palabra agregada.', exists: 'La palabra ya está en tu diccionario.' },
@@ -115,14 +410,40 @@
       return word.length <= 80 && /^\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*$/u.test(word) ? word : '';
     }
 
-    function suggestedSpelling(word, { allowAllCaps = false } = {}) {
-      const low = word.toLowerCase();
-      const isAllCaps = word.length > 1 && word === word.toUpperCase() && word !== word.toLowerCase();
-      if (word !== low && word !== low[0]?.toUpperCase() + low.slice(1) && !(allowAllCaps && isAllCaps)) return '';
-      if (!Object.hasOwn(AUTOCORRECT_DICT, low) || ambiguousSpanishWords.has(low)) return '';
-      if (appState.lang === 'en' && !englishCorrections.has(low)) return '';
+    function suggestedSpelling(word, { allowAllCaps = false, lineText = '', start = -1, end = -1 } = {}) {
+      if (typeof word !== 'string' || !word) return '';
+      const norm = word.normalize('NFC');
+      const low = norm.toLowerCase();
+      const isAllCaps = norm.length > 1 && norm === norm.toUpperCase() && norm !== norm.toLowerCase();
+      if (norm !== low && norm !== low[0]?.toUpperCase() + low.slice(1) && !(allowAllCaps && isAllCaps)) return '';
       if (appState.personalDictionary?.includes(low)) return '';
-      return preserveWordCase(word, AUTOCORRECT_DICT[low]);
+      if (Object.hasOwn(AUTOCORRECT_DICT, low) && !ambiguousSpanishWords.has(low)) {
+        if (appState.lang === 'en' && !englishCorrections.has(low)) return '';
+        return preserveWordCase(norm, AUTOCORRECT_DICT[low]);
+      }
+      if (appState.lang !== 'en') {
+        if (!SPANISH_CION_EXCLUSIONS.has(low) && !/[áéíóú]/.test(low) && /^[a-zñ]{2,}(?:acion|icion|ucion|ccion|pcion|ncion|rcion)$/u.test(low)) {
+          return preserveWordCase(norm, low.slice(0, -4) + 'ción');
+        }
+        if (lineText && start >= 0) {
+          const before = lineText.slice(0, start);
+          const after = lineText.slice(end >= 0 ? end : start + norm.length);
+          if (Object.hasOwn(SPANISH_INTERROGATIVES, low) && /¿\s*(?:(?:por|para|de|a|en|con|sin|sobre|hasta|desde|hacia)\s+)?$/iu.test(before)) {
+            return preserveWordCase(norm, SPANISH_INTERROGATIVES[low]);
+          }
+          if (Object.hasOwn(SPANISH_EXCLAMATIVES, low) && /¡\s*$/u.test(before)) {
+            return preserveWordCase(norm, SPANISH_EXCLAMATIVES[low]);
+          }
+          if (low === 'estas' || low === 'esta') {
+            const inOpenQuestionBeforeQ = /^\s*\?/.test(after) && (/¿[^?]*$/u.test(before) || /(?:^|[\s¿(«"—–])(?:c[oó]mo|d[oó]nde|qui[eé]n)\s+$/iu.test(before));
+            const afterComoDondeQuestion = /¿\s*(?:c[oó]mo|d[oó]nde)\s+$/iu.test(before);
+            if (inOpenQuestionBeforeQ || afterComoDondeQuestion) {
+              return preserveWordCase(norm, low === 'estas' ? 'estás' : 'está');
+            }
+          }
+        }
+      }
+      return '';
     }
 
     function setSpellingMode(mode) {
@@ -251,7 +572,7 @@
             continue;
           }
           if (inlineDelimiter) continue;
-          const parts = token[0].match(/^([¿¡(“"]*)(\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*)([.,;:!?)”"]*)$/u);
+          const parts = token[0].match(/^([¿¡(“"«\[{‘'—–]*)(\p{L}[\p{L}\p{M}]*(?:[-'’][\p{L}\p{M}]+)*)([.,;:!?)”"»\]}’'—–…]*)$/u);
           if (!parts) continue;
           const word = parts[2], start = token.index + parts[1].length, end = start + word.length;
           while (segmentIndex < line.segments.length && line.segments[segmentIndex].end <= start) segmentIndex++;
@@ -260,7 +581,7 @@
           while (lastIndex < line.segments.length && line.segments[lastIndex].end < end) lastIndex++;
           const last = line.segments[lastIndex];
           if (!first || !last || !isSpellingProseNode(first.node, editor)) continue;
-          if (visit(word, first, last, start, end)) return;
+          if (visit(word, first, last, start, end, line.text)) return;
         }
       }
     }
@@ -281,8 +602,8 @@
         const highlight = new Highlight();
         for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
           if (!editor.getClientRects().length) continue;
-          spellingTokens(editor, (word, first, last, start, end) => {
-            if (suggestedSpelling(word, { allowAllCaps: true })) highlight.add(spellingRange(first,last,start,end));
+          spellingTokens(editor, (word, first, last, start, end, lineText) => {
+            if (suggestedSpelling(word, { allowAllCaps: true, lineText, start, end })) highlight.add(spellingRange(first,last,start,end));
           });
         }
         CSS.highlights.set('note-spelling', highlight);
@@ -300,13 +621,13 @@
       const range = caret ? null : document.caretRangeFromPoint?.(x,y);
       const node = caret?.offsetNode || range?.startContainer, offset = caret?.offset ?? range?.startOffset;
       if (!node || !editor.contains(node)) return context;
-      spellingTokens(editor, (word, first, last, start, end) => {
+      spellingTokens(editor, (word, first, last, start, end, lineText) => {
         if (appState.personalDictionary?.includes(word.toLowerCase())) return;
         const r = spellingRange(first,last,start,end);
         if (!r.isPointInRange(node,offset)) return;
         // caretPositionFromPoint also returns an end-of-line caret in empty margins.
         if (![...r.getClientRects()].some(rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom)) return;
-        context.word = word; context.suggestion = suggestedSpelling(word, { allowAllCaps: true });
+        context.word = word; context.suggestion = suggestedSpelling(word, { allowAllCaps: true, lineText, start, end });
         contextSpelling = {editor, range:r, word};
         return true;
       });
