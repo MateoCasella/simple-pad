@@ -107,7 +107,7 @@
             <td class="py-1.5 pl-3 pr-2 font-mono text-[11.5px]">
               <div class="flex items-center gap-2 min-w-0">
                 <svg class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                <span class="truncate">${escapeHtml(item.title || 'Sin título.txt')}</span>
+                <span class="truncate">${escapeHtml(item.title || 'Sin título.md')}</span>
               </div>
             </td>
             <td class="py-1.5 px-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">${formatTrashDate(item.deletedAt)}</td>
@@ -146,7 +146,7 @@
       const id = typeof item.tabId === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(item.tabId) &&
         !appState.tabs.some(tab => tab.id === item.tabId) ? item.tabId : 'tab-' + crypto.randomUUID();
       return {
-        id, title: item.title || 'Restaurado.txt', html: item.html || '<div><br></div>',
+        id, title: item.title || 'Restaurado.md', html: item.html || '<div><br></div>',
         filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint, diskConflict: item.diskConflict,
         versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined),
         ...(Array.isArray(item.ignoredWords) && item.ignoredWords.length ? { ignoredWords: [...item.ignoredWords] } : {})
@@ -233,10 +233,10 @@
     function nextUntitledTabTitle() {
       const existing = new Set((appState.tabs || []).map(tab => (tab.title || '').toLowerCase()));
       let num = (appState.tabs || []).length + 1;
-      let candidate = `Sin título ${num}.txt`;
+      let candidate = `Sin título ${num}.md`;
       while (existing.has(candidate.toLowerCase())) {
         num += 1;
-        candidate = `Sin título ${num}.txt`;
+        candidate = `Sin título ${num}.md`;
       }
       return candidate;
     }
@@ -250,7 +250,7 @@
         filePath: targetTab.filePath || null,
         diskCheckpoint: targetTab.diskCheckpoint,
         diskConflict: targetTab.diskConflict,
-        title: targetTab.title || 'Sin título.txt',
+        title: targetTab.title || 'Sin título.md',
         html: targetTab.html || '',
         deletedAt: Date.now(),
         ...(typeof closedIndex === 'number' && Number.isFinite(closedIndex) ? { closedIndex } : {}),
@@ -311,7 +311,7 @@
 
         const titleSpan = document.createElement('span');
         titleSpan.className = 'tab-title truncate select-none';
-        titleSpan.textContent = tab.title || 'Sin título.txt';
+        titleSpan.textContent = tab.title || 'Sin título.md';
         tabEl.appendChild(titleSpan);
 
         const closeBtn = document.createElement('button');
@@ -449,7 +449,7 @@
       const idx = appState.tabs.findIndex(t => t.id === tabId);
       if (idx === -1) return null;
       const source = appState.tabs[idx];
-      const origTitle = source.title || 'Sin título.txt';
+      const origTitle = source.title || 'Sin título.md';
       const extMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
       const ext = extMatch ? extMatch[1] : '';
       const base = ext ? origTitle.slice(0, -ext.length) : origTitle;
@@ -516,7 +516,7 @@
       if (appState.tabs.length <= 1) {
         appState.tabs[0] = {
           id: 'tab-' + crypto.randomUUID(),
-          title: 'Sin título 1.txt',
+          title: 'Sin título 1.md',
           html: '<div><br></div>'
         };
         appState.activeTabId = appState.tabs[0].id;
@@ -627,7 +627,7 @@
       const titleSpan = tabEl.querySelector('span.tab-title') || tabEl.querySelector('span:not(.file-change-dot)');
       if (!titleSpan) return;
 
-      const origTitle = tab.title || 'Sin título.txt';
+      const origTitle = tab.title || 'Sin título.md';
       const input = document.createElement('input');
       input.type = 'text';
       input.value = origTitle;
@@ -643,7 +643,7 @@
           if (val) {
             const origExtMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
             const hasExt = /\.[a-z0-9]+$/i.test(val);
-            tab.title = (!hasExt && origExtMatch) ? (val + origExtMatch[1]) : val;
+            tab.title = hasExt ? val : (val + (origExtMatch ? origExtMatch[1] : '.md'));
             syncMentionChipsForTab(tab.id, tab.title);
             saveTabsToStorage();
             if (typeof showToast === 'function') {
@@ -729,7 +729,10 @@
       const targetId = appState.renamingTabId || appState.activeTabId;
       const tab = appState.tabs.find(t => t.id === targetId) || getActiveTab();
       if (tab) {
-        tab.title = val;
+        const origTitle = tab.title || 'Sin título.md';
+        const origExtMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
+        const hasExt = /\.[a-z0-9]+$/i.test(val);
+        tab.title = hasExt ? val : (val + (origExtMatch ? origExtMatch[1] : '.md'));
         syncMentionChipsForTab(tab.id, tab.title);
         saveTabsToStorage();
         renderTabsStrip();

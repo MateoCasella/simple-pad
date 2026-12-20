@@ -361,7 +361,7 @@ module.exports = async function testSession({ run, reload, key }) {
   });
 
   assert.equal(tabsReq.afterIdx, 1);
-  assert.match(tabsReq.afterTitle, /^Sin título \d+\.txt$/);
+  assert.match(tabsReq.afterTitle, /^Sin título \d+\.md$/);
   assert.equal(tabsReq.toastAfterCreate, true);
   assert.equal(tabsReq.dupOk, true);
   assert.equal(tabsReq.toastAfterClose, true);
@@ -419,5 +419,106 @@ module.exports = async function testSession({ run, reload, key }) {
   assert.equal(await run(() => getActiveTab().id), 'k-2');
   await key('PageUp', ['control']);
   assert.equal(await run(() => getActiveTab().id), 'k-1');
+
+  // REQ-03: Formato de texto base .md
+  const req03 = await run(() => {
+    const initialTabsAllMd = INITIAL_TABS.every(t => t.title.endsWith('.md'));
+    const initialTrashAllMd = INITIAL_TRASH.every(t => t.title.endsWith('.md'));
+    appState.tabs = [{ id: 'only-1', title: 'unica.md', html: '<div>hola</div>' }];
+    appState.activeTabId = 'only-1';
+    renderAll();
+    createNewTab();
+    const createdTitle = getActiveTab().title;
+    appState.tabs = [{ id: 'last-1', title: 'ultima.md', html: '<div>adios</div>' }];
+    appState.activeTabId = 'last-1';
+    renderAll();
+    closeActiveTab();
+    const replacementTitle = getActiveTab().title;
+    const recoveredTitle = recoverTrashTab({ id: 'x', html: '<div>a</div>' }).title;
+
+    // Renombrado inline sin extensión: .md conserva .md, sin extensión agrega .md, .txt conserva .txt
+    const renameCase = (origTitle, newName) => {
+      appState.tabs = [{ id: 'rn-1', title: origTitle, html: '<div>x</div>' }];
+      appState.activeTabId = 'rn-1';
+      renderAll();
+      startInlineTabRename('rn-1');
+      const inp = document.querySelector('#tabsStrip [data-tab-id="rn-1"] .inline-tab-rename-input');
+      inp.value = newName;
+      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      return getActiveTab().title;
+    };
+    const renamedFromMd = renameCase('apunte.md', 'renombrada');
+    const renamedFromNoExt = renameCase('sin_ext', 'nueva');
+    const renamedFromTxt = renameCase('vieja.txt', 'conservada');
+
+    const diskFormats = [diskFormat('archivo_sin_ext'), diskFormat('nota.txt'), diskFormat('nota.md')];
+
+    const menuButtons = [...document.querySelectorAll('#menuArchivo button')].map(b => b.textContent.trim());
+    const mdIdx = menuButtons.findIndex(txt => txt.includes('(.MD)'));
+    const txtIdx = menuButtons.findIndex(txt => txt.includes('(.TXT)'));
+    const openAccept = document.getElementById('hiddenFileOpenInput').getAttribute('accept');
+
+    setLanguage('es');
+    const renamePhEs = document.getElementById('renameTabInput').placeholder;
+    setLanguage('en');
+    const renamePhEn = document.getElementById('renameTabInput').placeholder;
+    const menuArchivoEn = document.getElementById('menuArchivo').textContent;
+    const shortcutsEn = document.getElementById('shortcutsGuideModal').textContent;
+    setLanguage('es');
+
+    return {
+      initialTabsAllMd, initialTrashAllMd, createdTitle, replacementTitle, recoveredTitle,
+      renamedFromMd, renamedFromNoExt, renamedFromTxt, diskFormats,
+      mdBeforeTxt: mdIdx !== -1 && txtIdx !== -1 && mdIdx < txtIdx,
+      openAccept, renamePhEs, renamePhEn,
+      enTranslated: menuArchivoEn.includes('Open file (.md, .txt)...') &&
+        menuArchivoEn.includes('Recycle Bin (deleted notes)') &&
+        shortcutsEn.includes('New tab (.md)') &&
+        shortcutsEn.includes('Open local file (.md, .txt, .json)') &&
+        shortcutsEn.includes('Save current tab as .MD')
+    };
+  });
+  assert.equal(req03.initialTabsAllMd, true);
+  assert.equal(req03.initialTrashAllMd, true);
+  assert.match(req03.createdTitle, /^Sin título \d+\.md$/);
+  assert.equal(req03.replacementTitle, 'Sin título 1.md');
+  assert.equal(req03.recoveredTitle, 'Restaurado.md');
+  assert.equal(req03.renamedFromMd, 'renombrada.md');
+  assert.equal(req03.renamedFromNoExt, 'nueva.md');
+  assert.equal(req03.renamedFromTxt, 'conservada.txt');
+  assert.deepEqual(req03.diskFormats, ['md', 'txt', 'md']);
+  assert.equal(req03.mdBeforeTxt, true);
+  assert.ok(req03.openAccept.startsWith('.md'));
+  assert.ok(req03.renamePhEs.includes('.md'));
+  assert.ok(req03.renamePhEn.includes('.md'));
+  assert.equal(req03.enTranslated, true);
+
+  // Ctrl+S (quickSaveActiveTab) y Alt+S guardan por defecto en .md para notas nuevas de texto plano
+  await run(() => {
+    window.req03Saves = [];
+    window.simplePadDesktop = {
+      isDesktop: true,
+      async saveFile(req) {
+        window.req03Saves.push({ ext: req.ext, defaultName: req.defaultName });
+        return { canceled: true };
+      }
+    };
+    appState.tabs = [{ id: 'plain-new', title: 'Sin título 1.md', html: '<div>solo texto plano</div>' }];
+    appState.activeTabId = 'plain-new';
+    renderAll();
+    document.getElementById('liveSheetEditor').focus();
+  });
+  await key('S', ['control']);
+  await key('S', ['alt']);
+  const req03Saves = await run(() => {
+    const out = window.req03Saves;
+    delete window.simplePadDesktop;
+    delete window.req03Saves;
+    return out;
+  });
+  assert.deepEqual(req03Saves, [
+    { ext: 'md', defaultName: 'Sin título 1.md' },
+    { ext: 'md', defaultName: 'Sin título 1.md' }
+  ]);
 };
 

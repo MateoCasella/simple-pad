@@ -241,7 +241,7 @@
       </div>
 
       <!-- Dynamic Tabs Container (Double-click or Right-click to rename) -->
-      <div id="tabsStrip" class="flex items-end gap-1 overflow-x-auto"><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">notas_rapidas.txt</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">borrador_codigo.txt</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#c0c0c0] dark:bg-[#2b2b2b] text-black dark:text-white font-bold border-t-2 border-l-2 border-white dark:border-[#555] border-r-2 border-r-[#404040] dark:border-r-[#111] relative top-[1px]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">apuntes_reunion.txt</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div></div>
+      <div id="tabsStrip" class="flex items-end gap-1 overflow-x-auto"><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">notas_rapidas.md</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">borrador_codigo.md</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div><div class="group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono bg-[#c0c0c0] dark:bg-[#2b2b2b] text-black dark:text-white font-bold border-t-2 border-l-2 border-white dark:border-[#555] border-r-2 border-r-[#404040] dark:border-r-[#111] relative top-[1px]" title="Doble clic o clic derecho para renombrar"><span class="truncate select-none">apuntes_reunion.md</span><button class="p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none" title="Enviar a Papelera (15 días)">✕</button></div></div>
 
       <!-- New Tab (+) Button -->
       <button id="newTabBtn" type="button" onclick="createNewTab()" title="Nueva pestaña (Ctrl+T · Alt+N)" aria-label="Nueva pestaña" class="mb-1 p-1.5 rounded-md hover:bg-slate-300/60 dark:hover:bg-zinc-800 text-slate-600 dark:text-zinc-400 shrink-0 transition">
@@ -279,14 +279,14 @@
             <span>Nueva pestaña</span><kbd class="text-[10px] text-slate-400 font-mono">Ctrl+T · Alt+N</kbd>
           </button>
           <button onclick="triggerOpenFile(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
-            <span>Abrir archivo (.txt, .md)...</span><kbd class="text-[10px] text-slate-400 font-mono">Alt+O</kbd>
+            <span>Abrir archivo (.md, .txt)...</span><kbd class="text-[10px] text-slate-400 font-mono">Alt+O</kbd>
           </button>
           <div class="border-t border-slate-200 dark:border-zinc-800 my-1"></div>
-          <button onclick="downloadActiveTab('txt'); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
-            <span>Guardar solo texto (.TXT)</span><kbd class="text-[10px] text-slate-400 font-mono">Alt+S</kbd>
-          </button>
           <button onclick="downloadActiveTab('md'); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
-            <span>Guardar con formato (.MD)</span><span class="text-[10px] text-slate-400">.md</span>
+            <span>Guardar con formato (.MD)</span><kbd class="text-[10px] text-slate-400 font-mono">Alt+S</kbd>
+          </button>
+          <button onclick="downloadActiveTab('txt'); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
+            <span>Guardar solo texto (.TXT)</span><span class="text-[10px] text-slate-400">.txt</span>
           </button>
           <button onclick="exportActiveTabToPDF(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
             <span>Exportar como PDF limpio...</span><span class="text-[10px] text-slate-400">.pdf</span>
@@ -305,7 +305,7 @@
             <span>Reabrir pestaña cerrada</span><kbd class="text-[10px] text-slate-400 font-mono">Ctrl+Shift+T</kbd>
           </button>
           <button onclick="openTrashModal(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
-            <span>Papelera (.txt borrados)</span><span class="text-[10px] text-amber-600 font-mono">15 días</span>
+            <span>Papelera (notas borradas)</span><span class="text-[10px] text-amber-600 font-mono">15 días</span>
           </button>
           <button onclick="closeActiveTab(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-between">
             <span>Borrar / Cerrar pestaña</span><kbd class="text-[10px] font-mono">Ctrl+W · Alt+W</kbd>
@@ -656,7 +656,7 @@
 <ol class="list-decimal-style">
   <li>Pizarra y figuras redimensionables con soporte completo de formato de texto adentro de cada figura.</li>
   <li>Tablas interactivas con botones verdes <strong>+</strong> para insertar filas y columnas.</li>
-  <li>Papelera con retención de <strong>15 días</strong> para restaurar cualquier <code>.txt</code> eliminado.</li></ol><div><br></div><div><br></div></div>
+  <li>Papelera con retención de <strong>15 días</strong> para restaurar cualquier <code>.md</code> eliminado.</li></ol><div><br></div><div><br></div></div>
     </div>
 
     <!-- Secondary Split View Pane (Hidden by default) -->
@@ -686,7 +686,7 @@
       <span id="statusWordCharCount">1 lín | 0 palabras, 0 caracteres</span>
       <span id="fileDiskStatus" hidden></span>
       <span class="text-slate-300 dark:text-zinc-700">|</span>
-      <button id="statusTokenCount" type="button" onclick="toggleTokenCalculator(event)" title="Calculadora de tokens del archivo .txt actual" class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold transition">~101 tokens</button>
+      <button id="statusTokenCount" type="button" onclick="toggleTokenCalculator(event)" title="Calculadora de tokens de la nota actual" class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-300 font-semibold transition">~101 tokens</button>
       <span id="statusSelectionCount" class="text-sky-600 dark:text-sky-400 font-semibold hidden"></span>
     </div>
 
@@ -705,7 +705,7 @@
   <!-- TOKEN CALCULATOR POPOVER (CENTERED ABOVE BOTTOM STATUS BAR) -->
   <div id="tokenCalculatorPopover" class="fixed bottom-9 left-1/2 -translate-x-1/2 z-50 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-white dark:bg-[#1e1e22] border border-slate-300 dark:border-zinc-700 shadow-2xl text-xs font-mono overflow-hidden select-none hidden">
     <div class="px-4 py-2.5 bg-[#f3f3f5] dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between gap-3">
-      <span class="font-semibold text-slate-700 dark:text-zinc-200 truncate" id="tokenCalcTitle">Tokens · apuntes_reunion.txt</span>
+      <span class="font-semibold text-slate-700 dark:text-zinc-200 truncate" id="tokenCalcTitle">Tokens · apuntes_reunion.md</span>
       <button type="button" onclick="closeTokenCalculator()" title="Cerrar" class="w-6 h-6 rounded hover:bg-slate-200 dark:hover:bg-zinc-800 text-slate-500 flex items-center justify-center shrink-0 transition">
         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
       </button>
@@ -807,7 +807,7 @@
     <div id="diagramContextMenuItems"></div>
   </div>
 
-  <input id="hiddenFileOpenInput" type="file" accept=".txt,.md,.html,.json" onchange="handleFileOpened(event)" class="hidden">
+  <input id="hiddenFileOpenInput" type="file" accept=".md,.txt,.html,.htm,.json" onchange="handleFileOpened(event)" class="hidden">
 
   <!-- RENAME TAB MODAL -->
   <div id="renameTabModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 hidden">
@@ -816,7 +816,7 @@
         <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">Renombrar Pestaña</h3>
         <button onclick="closeRenameTabModal()" class="text-slate-400 hover:text-slate-600">✕</button>
       </div>
-      <input id="renameTabInput" type="text" onkeydown="if(event.key==='Enter') confirmRenameTab();" placeholder="Nombre del archivo (ej. notas.txt)" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500 font-mono">
+      <input id="renameTabInput" type="text" onkeydown="if(event.key==='Enter') confirmRenameTab();" placeholder="Nombre del archivo (ej. notas.md)" class="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-950 text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:border-sky-500 font-mono">
       <div class="flex justify-end gap-2">
         <button onclick="closeRenameTabModal()" class="px-3 py-1 rounded-md border border-slate-200 dark:border-zinc-700 text-xs">Cancelar</button>
         <button onclick="confirmRenameTab()" class="px-3 py-1 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold">Guardar</button>
@@ -882,7 +882,7 @@
             <td class="py-1.5 pl-3 pr-2 font-mono text-[11.5px]">
               <div class="flex items-center gap-2 min-w-0">
                 <svg class="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                <span class="truncate">borrador_anterior.txt</span>
+                <span class="truncate">borrador_anterior.md</span>
               </div>
             </td>
             <td class="py-1.5 px-2 text-[11px] text-slate-500 dark:text-zinc-400 whitespace-nowrap">21/11/2026 02:57</td>
@@ -918,7 +918,7 @@
       <div class="px-3 py-2 bg-[#fafafa] dark:bg-[#202024] border-b border-slate-200 dark:border-zinc-800 flex items-center gap-2 shrink-0">
         <div class="flex-1 flex items-center bg-white dark:bg-zinc-900 border border-slate-300 dark:border-zinc-700 rounded px-2.5 py-1 gap-2">
           <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-          <input id="globalSearchInput" type="text" oninput="runGlobalSearch()" onkeydown="if(event.key==='Escape') closeGlobalSearchModal();" placeholder="Escribí una palabra o frase para buscar en todos tus .txt..." class="w-full bg-transparent text-xs font-mono focus:outline-none text-slate-800 dark:text-zinc-100">
+          <input id="globalSearchInput" type="text" oninput="runGlobalSearch()" onkeydown="if(event.key==='Escape') closeGlobalSearchModal();" placeholder="Buscar en todas las pestañas abiertas..." class="w-full bg-transparent text-xs font-mono focus:outline-none text-slate-800 dark:text-zinc-100">
           <button id="btnGlobalSearchCase" type="button" onclick="toggleGlobalSearchCase()" title="Coincidir mayúsculas y minúsculas (Aa)" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border border-transparent text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 shrink-0">Aa</button>
         </div>
       </div>
@@ -949,9 +949,9 @@
         <div>
           <div class="text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500 mb-1.5">Pestañas y archivos</div>
           <div class="divide-y divide-slate-100 dark:divide-zinc-800/70 border border-slate-200 dark:border-zinc-800 rounded-md">
-            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Nueva pestaña (.txt)</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + T / Alt + N</kbd></div>
-            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Abrir archivo local (.txt, .md, .json)</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Alt + O</kbd></div>
-            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Guardar pestaña actual como .TXT</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Alt + S</kbd></div>
+            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Nueva pestaña (.md)</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + T / Alt + N</kbd></div>
+            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Abrir archivo local (.md, .txt, .json)</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Alt + O</kbd></div>
+            <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Guardar pestaña actual como .MD</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + S / Alt + S</kbd></div>
             <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Cerrar pestaña (envía a Papelera 15 días)</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + W / Alt + W</kbd></div>
             <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Reabrir última pestaña cerrada</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + Shift + T / Alt + Shift + W</kbd></div>
             <div class="px-3 py-1.5 flex items-center justify-between"><span class="text-slate-700 dark:text-zinc-200">Siguiente / anterior pestaña</span><kbd class="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-zinc-800 border border-slate-200 dark:border-zinc-700 font-mono text-[10.5px]">Ctrl + Tab / Ctrl + Shift + Tab</kbd></div>
