@@ -122,7 +122,8 @@
       function visit(node) {
         if (node.nodeType === Node.TEXT_NODE) {
           const text = node.data;
-          if (/^\s*\n\s*$/.test(text) && node.parentElement === root) return;
+          if (/^\s*\n\s*$/.test(text) && node.parentNode === root) return;
+          if (/^\s+$/.test(text) && node.parentElement?.matches('ul, ol, table, thead, tbody, tfoot, tr')) return;
           let offset = 0;
           const widget = node.parentElement?.closest('.math-widget');
           const input = widget?.querySelector('textarea.math-input-layer');

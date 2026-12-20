@@ -823,6 +823,7 @@
       const preview = widget.querySelector('.math-preview-area');
       if (preview) preview.innerHTML = renderMathPreviewHtml(val, st.mode);
       scheduleHistorySnapshot(getActiveTab()?.id, false);
+      if (typeof updateCursorMetrics === 'function') updateCursorMetrics();
     }
 
     function insertMathSymbol(mathId, symStr) {

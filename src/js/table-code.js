@@ -150,6 +150,7 @@
         const sel = window.getSelection();
         sel.removeAllRanges();
         sel.addRange(r);
+        if (typeof updateCursorMetrics === 'function') updateCursorMetrics();
       }
     }
 
@@ -589,6 +590,7 @@
       }
       autoResizeCodeTextarea(textareaEl, pre);
       saveCodeWidgetState(widget, st);
+      if (typeof updateCursorMetrics === 'function') updateCursorMetrics();
     }
 
     function changeCodeWidgetLang(codeId, newLang) {

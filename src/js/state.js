@@ -532,6 +532,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       closeCommandPalette();
       closeWordAutocomplete();
       closeScienceAutocomplete();
+      if (typeof updateCursorMetrics === 'function') updateCursorMetrics();
     }
 
     for (const eventType of ['pointerdown', 'mousedown', 'focusin', 'input']) {
