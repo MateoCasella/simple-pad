@@ -148,7 +148,7 @@ function refreshFileIndicators() {
       } else if (!changed) {
         dot?.remove();
       }
-      const rename = t('Doble clic para renombrar','Double-click to rename');
+      const rename = t('Doble clic para renombrar · Clic central para cerrar','Double-click to rename · Middle-click to close');
       el.title = status ? tab.title + ' · ' + status + '\n' + rename : rename;
       el.setAttribute('aria-label', status ? tab.title + ' · ' + status : tab.title);
     }

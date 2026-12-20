@@ -720,6 +720,14 @@
       renderSplitPane();
     }
 
+    function hasBlockingModalForTabShortcuts() {
+      for (const id of ['trashModal', 'globalSearchModal', 'shortcutsGuideModal', 'scienceCommandsModal', 'renameTabModal']) {
+        const el = document.getElementById(id);
+        if (el && !el.classList.contains('hidden')) return true;
+      }
+      return Boolean(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('inline-tab-rename-input'));
+    }
+
     window.addEventListener('keydown', function(e) {
       if (e.target.closest?.('dialog[open]')) return;
       // Unified Undo / Redo (Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z) across text, tables, diagrams, and code blocks
@@ -738,6 +746,29 @@
             redoEdit();
             return;
           }
+        }
+      }
+      if (!hasBlockingModalForTabShortcuts()) {
+        const kTab = e.key.toLowerCase();
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (kTab === 't' || kTab === 'n')) {
+          e.preventDefault();
+          createNewTab();
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (kTab === 'w' || e.key === 'F4')) {
+          e.preventDefault();
+          closeActiveTab();
+          return;
+        }
+        if (e.shiftKey && ((((e.ctrlKey || e.metaKey) && !e.altKey) && kTab === 't') || (e.altKey && !e.ctrlKey && !e.metaKey && kTab === 'w'))) {
+          e.preventDefault();
+          reopenLastClosedTab();
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'Tab' || e.key === 'PageDown' || e.key === 'PageUp')) {
+          e.preventDefault();
+          cycleActiveTab((e.key === 'PageUp' || (e.key === 'Tab' && e.shiftKey)) ? -1 : 1);
+          return;
         }
       }
       if (appState.activeDiagramId) {
@@ -821,10 +852,12 @@
           toggleFindReplaceBar(false);
         }
         closeAllMenus();
-      } else if (e.altKey && e.key.toLowerCase() === 'n') {
+      } else if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') {
+        if (hasBlockingModalForTabShortcuts()) return;
         e.preventDefault();
         createNewTab();
-      } else if (e.altKey && e.key.toLowerCase() === 'w') {
+      } else if (e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'w') {
+        if (hasBlockingModalForTabShortcuts()) return;
         e.preventDefault();
         closeActiveTab();
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
@@ -836,7 +869,7 @@
       } else if (e.altKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         triggerOpenFile();
-      } else if (e.altKey && e.key.toLowerCase() === 't') {
+      } else if (e.altKey && !e.shiftKey && e.key.toLowerCase() === 't') {
         e.preventDefault();
         toggleTheme();
       } else if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {

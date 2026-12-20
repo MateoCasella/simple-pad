@@ -203,7 +203,63 @@
     // ==========================================
     // TABS MANAGEMENT (CLOSING SENDS TO 15-DAY TRASH)
     // ==========================================
+    function scrollTabIntoView(tabId) {
+      if (!tabId) return;
+      const el = document.querySelector(`#tabsStrip [data-tab-id="${tabId}"]`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }
+
+    function initTabsBarInteractions() {
+      const track = document.getElementById('tabsBarTrack');
+      if (!track || track.dataset.tabsInit === '1') return;
+      track.dataset.tabsInit = '1';
+      track.addEventListener('wheel', (ev) => {
+        if (Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return;
+        const strip = document.getElementById('tabsStrip');
+        const scroller = (strip && strip.scrollWidth > strip.clientWidth + 1) ? strip : track;
+        if (scroller.scrollWidth <= scroller.clientWidth + 1) return;
+        ev.preventDefault();
+        scroller.scrollLeft += ev.deltaY;
+      }, { passive: false });
+      track.addEventListener('dblclick', (ev) => {
+        if (document.documentElement.classList.contains('is-desktop')) return;
+        if (ev.target && ev.target.closest && ev.target.closest('[data-tab-id], button, input, [title="Simple Pad"]')) return;
+        createNewTab();
+      });
+    }
+
+    function nextUntitledTabTitle() {
+      const existing = new Set((appState.tabs || []).map(tab => (tab.title || '').toLowerCase()));
+      let num = (appState.tabs || []).length + 1;
+      let candidate = `Sin título ${num}.txt`;
+      while (existing.has(candidate.toLowerCase())) {
+        num += 1;
+        candidate = `Sin título ${num}.txt`;
+      }
+      return candidate;
+    }
+
+    function pushTabToTrash(targetTab, closedIndex) {
+      appState.trash = appState.trash || [];
+      appState.trash.unshift({
+        id: 'trash-' + crypto.randomUUID(),
+        tabId: targetTab.id,
+        versionKey: targetTab.versionKey,
+        filePath: targetTab.filePath || null,
+        diskCheckpoint: targetTab.diskCheckpoint,
+        diskConflict: targetTab.diskConflict,
+        title: targetTab.title || 'Sin título.txt',
+        html: targetTab.html || '',
+        deletedAt: Date.now(),
+        ...(typeof closedIndex === 'number' && Number.isFinite(closedIndex) ? { closedIndex } : {}),
+        ...(Array.isArray(targetTab.ignoredWords) && targetTab.ignoredWords.length ? { ignoredWords: [...targetTab.ignoredWords] } : {})
+      });
+    }
+
     function renderTabsStrip() {
+      initTabsBarInteractions();
       const strip = document.getElementById('tabsStrip');
       if (!strip) return;
       strip.innerHTML = '';
@@ -218,7 +274,7 @@
                 ? 'bg-[#c0c0c0] dark:bg-[#2b2b2b] text-black dark:text-white font-bold border-t-2 border-l-2 border-white dark:border-[#555] border-r-2 border-r-[#404040] dark:border-r-[#111] relative top-[1px]'
                 : 'bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]'
             }`
-          : `group flex items-center gap-2 px-3 py-1.5 rounded-t-lg text-[11.5px] cursor-pointer border-t border-x transition shrink-0 max-w-[210px] font-mono ${
+          : `group flex items-center gap-1.5 px-2.5 py-1.5 rounded-t-lg text-[11.5px] cursor-pointer border-t border-x transition shrink-0 max-w-[210px] font-mono ${
               isActive
                 ? 'bg-[#f9fafc] dark:bg-[#24262b] text-slate-900 dark:text-white font-semibold border-[#dce3ec] dark:border-[#30333b] shadow-2xs'
                 : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-[#24262b]/60 hover:text-slate-800 dark:hover:text-slate-200'
@@ -226,8 +282,18 @@
         tabEl.setAttribute('data-tab-id', tab.id);
         if (isActive) tabEl.setAttribute('data-active', 'true');
         tabEl.title = (typeof t === 'function')
-          ? t('Doble clic para renombrar', 'Double-click to rename')
-          : 'Doble clic para renombrar';
+          ? t('Doble clic para renombrar · Clic central para cerrar', 'Double-click to rename · Middle-click to close')
+          : 'Doble clic para renombrar · Clic central para cerrar';
+        tabEl.onmousedown = (ev) => {
+          if (ev.button === 1) ev.preventDefault();
+        };
+        tabEl.onauxclick = (ev) => {
+          if (ev.button === 1) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            closeTabById(tab.id);
+          }
+        };
         tabEl.onclick = (ev) => {
           if (ev.target && ev.target.classList && ev.target.classList.contains('inline-tab-rename-input')) return;
           switchTab(tab.id);
@@ -249,9 +315,19 @@
         tabEl.appendChild(titleSpan);
 
         const closeBtn = document.createElement('button');
-        closeBtn.className = 'p-0.5 rounded hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-800 dark:hover:text-white text-[10px] leading-none';
-        closeBtn.title = t('Enviar a Papelera (15 días)', 'Send to Recycle Bin (15 days)');
-        closeBtn.textContent = '✕';
+        closeBtn.type = 'button';
+        closeBtn.className = isWin98
+          ? 'tab-close-btn w-[15px] h-[15px] rounded-xs flex items-center justify-center shrink-0 hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:text-black dark:hover:text-white transition'
+          : 'tab-close-btn w-[18px] h-[18px] rounded flex items-center justify-center shrink-0 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+        const closeTitle = t('Cerrar pestaña · Papelera (15 días)', 'Close tab · Recycle Bin (15 days)');
+        closeBtn.title = closeTitle;
+        closeBtn.setAttribute('aria-label', t('Cerrar pestaña', 'Close tab'));
+        closeBtn.innerHTML = '<svg class="w-3 h-3 pointer-events-none" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="2.75" y1="2.75" x2="9.25" y2="9.25"></line><line x1="9.25" y1="2.75" x2="2.75" y2="9.25"></line></svg>';
+        closeBtn.onmousedown = (ev) => ev.stopPropagation();
+        closeBtn.ondblclick = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        };
         closeBtn.onclick = (ev) => {
           ev.stopPropagation();
           closeTabById(tab.id);
@@ -268,16 +344,37 @@
       appState.contextMenuTabId = tabId;
       const menu = document.getElementById('tabContextMenu');
       if (!menu) return;
-      const clampedX = Math.min(window.innerWidth - 200, Math.max(8, x));
-      const clampedY = Math.min(window.innerHeight - 100, Math.max(8, y));
+      const idx = appState.tabs.findIndex(tab => tab.id === tabId);
+      const reopenBtn = document.getElementById('ctxReopenClosedTabBtn');
+      const closeOthersBtn = document.getElementById('ctxCloseOtherTabsBtn');
+      const closeRightBtn = document.getElementById('ctxCloseRightTabsBtn');
+      if (reopenBtn) reopenBtn.disabled = !(appState.trash && appState.trash.length);
+      if (closeOthersBtn) closeOthersBtn.disabled = appState.tabs.length <= 1;
+      if (closeRightBtn) closeRightBtn.disabled = idx === -1 || idx >= appState.tabs.length - 1;
+      menu.classList.remove('hidden');
+      const menuWidth = menu.offsetWidth || 228;
+      const menuHeight = menu.offsetHeight || 260;
+      const clampedX = Math.min(window.innerWidth - menuWidth - 8, Math.max(8, x));
+      const clampedY = Math.min(window.innerHeight - menuHeight - 8, Math.max(8, y));
       menu.style.left = `${clampedX}px`;
       menu.style.top = `${clampedY}px`;
-      menu.classList.remove('hidden');
     }
 
     function closeTabContextMenu() {
       const menu = document.getElementById('tabContextMenu');
       if (menu) menu.classList.add('hidden');
+    }
+
+    function triggerNewTabNextFromContextMenu() {
+      const targetId = appState.contextMenuTabId || appState.activeTabId;
+      closeTabContextMenu();
+      createNewTab({ afterTabId: targetId });
+    }
+
+    function triggerDuplicateFromContextMenu() {
+      const targetId = appState.contextMenuTabId || appState.activeTabId;
+      closeTabContextMenu();
+      duplicateTabById(targetId);
     }
 
     function triggerRenameFromContextMenu() {
@@ -287,10 +384,27 @@
       openRenameTabModal(targetId);
     }
 
+    function triggerReopenClosedFromContextMenu() {
+      closeTabContextMenu();
+      reopenLastClosedTab();
+    }
+
     function triggerCloseFromContextMenu() {
       const targetId = appState.contextMenuTabId || appState.activeTabId;
       closeTabContextMenu();
       closeTabById(targetId);
+    }
+
+    function triggerCloseOthersFromContextMenu() {
+      const targetId = appState.contextMenuTabId || appState.activeTabId;
+      closeTabContextMenu();
+      closeOtherTabs(targetId);
+    }
+
+    function triggerCloseRightFromContextMenu() {
+      const targetId = appState.contextMenuTabId || appState.activeTabId;
+      closeTabContextMenu();
+      closeTabsToRight(targetId);
     }
 
     function switchTab(tabId) {
@@ -302,47 +416,102 @@
       appState.activeShapeContext = null;
       saveTabsToStorage();
       renderAll();
+      scrollTabIntoView(tabId);
       const editor = document.getElementById('liveSheetEditor');
       if (editor) editor.focus();
     }
 
-    function createNewTab() {
+    function createNewTab(options = {}) {
       closeCommandPalette();
       closeWordAutocomplete();
-      const nextNum = appState.tabs.length + 1;
       const newTab = {
         id: 'tab-' + crypto.randomUUID(),
-        title: `Sin título ${nextNum}.txt`,
+        title: nextUntitledTabTitle(),
         html: '<div><br></div>'
       };
-      appState.tabs.push(newTab);
+      const afterIdx = options && options.afterTabId
+        ? appState.tabs.findIndex(tab => tab.id === options.afterTabId)
+        : -1;
+      if (afterIdx >= 0) appState.tabs.splice(afterIdx + 1, 0, newTab);
+      else appState.tabs.push(newTab);
       appState.activeTabId = newTab.id;
       appState.savedRange = null;
       appState.activeDiagramId = null;
       appState.activeShapeContext = null;
       saveTabsToStorage();
       renderAll();
+      scrollTabIntoView(newTab.id);
       const editor = document.getElementById('liveSheetEditor');
       if (editor) editor.focus();
-      showToast('Nueva pestaña creada');
+    }
+
+    function duplicateTabById(tabId) {
+      const idx = appState.tabs.findIndex(t => t.id === tabId);
+      if (idx === -1) return null;
+      const source = appState.tabs[idx];
+      const origTitle = source.title || 'Sin título.txt';
+      const extMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
+      const ext = extMatch ? extMatch[1] : '';
+      const base = ext ? origTitle.slice(0, -ext.length) : origTitle;
+      const copyWord = t('copia', 'copy');
+      const existing = new Set(appState.tabs.map(tab => (tab.title || '').toLowerCase()));
+      let title = `${base} (${copyWord})${ext}`;
+      let n = 2;
+      while (existing.has(title.toLowerCase())) {
+        title = `${base} (${copyWord} ${n})${ext}`;
+        n += 1;
+      }
+      const copy = {
+        id: 'tab-' + crypto.randomUUID(),
+        title,
+        html: source.html || '<div><br></div>',
+        ...(Array.isArray(source.ignoredWords) && source.ignoredWords.length ? { ignoredWords: [...source.ignoredWords] } : {})
+      };
+      closeCommandPalette();
+      closeWordAutocomplete();
+      appState.tabs.splice(idx + 1, 0, copy);
+      appState.activeTabId = copy.id;
+      appState.savedRange = null;
+      appState.activeDiagramId = null;
+      appState.activeShapeContext = null;
+      saveTabsToStorage();
+      renderAll();
+      scrollTabIntoView(copy.id);
+      const editor = document.getElementById('liveSheetEditor');
+      if (editor) editor.focus();
+      return copy;
+    }
+
+    function reopenLastClosedTab() {
+      purgeExpiredTrash();
+      if (!appState.trash || !appState.trash.length) return null;
+      const item = appState.trash.shift();
+      const newTab = recoverTrashTab(item);
+      const targetIdx = (typeof item.closedIndex === 'number' && Number.isFinite(item.closedIndex))
+        ? Math.max(0, Math.min(item.closedIndex, appState.tabs.length))
+        : appState.tabs.length;
+      closeCommandPalette();
+      closeWordAutocomplete();
+      appState.tabs.splice(targetIdx, 0, newTab);
+      appState.activeTabId = newTab.id;
+      appState.savedRange = null;
+      appState.activeDiagramId = null;
+      appState.activeShapeContext = null;
+      saveTabsToStorage();
+      renderAll();
+      scrollTabIntoView(newTab.id);
+      const editor = document.getElementById('liveSheetEditor');
+      if (editor) editor.focus();
+      return newTab;
     }
 
     function closeTabById(tabId) {
-      const targetTab = appState.tabs.find(t => t.id === tabId);
-      if (!targetTab) return;
-      appState.trash = appState.trash || [];
-      appState.trash.unshift({
-        id: 'trash-' + crypto.randomUUID(),
-        tabId: targetTab.id,
-        versionKey: targetTab.versionKey,
-        filePath: targetTab.filePath || null,
-        diskCheckpoint: targetTab.diskCheckpoint,
-        diskConflict: targetTab.diskConflict,
-        title: targetTab.title || 'Sin título.txt',
-        html: targetTab.html || '',
-        deletedAt: Date.now(),
-        ...(Array.isArray(targetTab.ignoredWords) && targetTab.ignoredWords.length ? { ignoredWords: [...targetTab.ignoredWords] } : {})
-      });
+      const idx = appState.tabs.findIndex(t => t.id === tabId);
+      if (idx === -1) return;
+      const targetTab = appState.tabs[idx];
+      const wasActive = appState.activeTabId === tabId;
+      const wasSplit = appState.splitTabId === tabId;
+      pushTabToTrash(targetTab, idx);
 
       if (appState.tabs.length <= 1) {
         appState.tabs[0] = {
@@ -351,25 +520,100 @@
           html: '<div><br></div>'
         };
         appState.activeTabId = appState.tabs[0].id;
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeShapeContext = null;
         saveTabsToStorage();
         renderAll();
-        showToast('Enviado a Papelera (disponible por 15 días)');
+        const editor = document.getElementById('liveSheetEditor');
+        if (editor) editor.focus();
         return;
       }
-      const idx = appState.tabs.findIndex(t => t.id === tabId);
+
       appState.tabs = appState.tabs.filter(t => t.id !== tabId);
-      if (appState.activeTabId === tabId) {
-        const nextTab = appState.tabs[Math.max(0, idx - 1)];
+      if (wasActive) {
+        const nextTab = appState.tabs[Math.min(idx, appState.tabs.length - 1)];
         appState.activeTabId = nextTab.id;
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeShapeContext = null;
+        saveTabsToStorage();
+        renderAll();
+        scrollTabIntoView(appState.activeTabId);
+        const editor = document.getElementById('liveSheetEditor');
+        if (editor) editor.focus();
+        return;
+      }
+
+      saveTabsToStorage();
+      renderTabsStrip();
+      if (appState.splitView) renderSplitPane(wasSplit);
+    }
+
+    function closeOtherTabs(keepTabId) {
+      const keep = appState.tabs.find(t => t.id === keepTabId);
+      if (!keep || appState.tabs.length <= 1) return;
+      const prevActiveId = appState.activeTabId;
+      const prevSplitId = appState.splitTabId;
+      appState.tabs.forEach((tab, idx) => {
+        if (tab.id !== keepTabId) pushTabToTrash(tab, idx);
+      });
+      appState.tabs = [keep];
+      appState.activeTabId = keep.id;
+      saveTabsToStorage();
+      if (prevActiveId === keep.id) {
+        renderTabsStrip();
+        if (appState.splitView) renderSplitPane(prevSplitId !== keep.id);
+      } else {
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeShapeContext = null;
+        renderAll();
+        const editor = document.getElementById('liveSheetEditor');
+        if (editor) editor.focus();
+      }
+      scrollTabIntoView(keep.id);
+    }
+
+    function closeTabsToRight(fromTabId) {
+      const idx = appState.tabs.findIndex(t => t.id === fromTabId);
+      if (idx === -1 || idx >= appState.tabs.length - 1) return;
+      const toClose = appState.tabs.slice(idx + 1);
+      toClose.forEach((tab, offset) => pushTabToTrash(tab, idx + 1 + offset));
+      const closedIds = new Set(toClose.map(tab => tab.id));
+      const wasActiveClosed = closedIds.has(appState.activeTabId);
+      const wasSplitClosed = closedIds.has(appState.splitTabId);
+      appState.tabs = appState.tabs.slice(0, idx + 1);
+      if (wasActiveClosed) {
+        appState.activeTabId = appState.tabs[idx].id;
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeShapeContext = null;
+        saveTabsToStorage();
+        renderAll();
+        scrollTabIntoView(appState.activeTabId);
+        const editor = document.getElementById('liveSheetEditor');
+        if (editor) editor.focus();
+        return;
       }
       saveTabsToStorage();
-      renderAll();
-      showToast('Enviado a Papelera (disponible por 15 días)');
+      renderTabsStrip();
+      if (appState.splitView) renderSplitPane(wasSplitClosed);
+    }
+
+    function cycleActiveTab(step = 1) {
+      if (!appState.tabs || appState.tabs.length <= 1) return;
+      const idx = appState.tabs.findIndex(tab => tab.id === appState.activeTabId);
+      const base = idx === -1 ? 0 : idx;
+      const nextIdx = (base + step + appState.tabs.length) % appState.tabs.length;
+      switchTab(appState.tabs[nextIdx].id);
     }
 
     function closeActiveTab() {
       closeTabById(getActiveTab().id);
     }
+
+    if (typeof document !== 'undefined') initTabsBarInteractions();
 
     function startInlineTabRename(tabId) {
       const targetId = tabId || appState.activeTabId;
