@@ -746,6 +746,7 @@
           const keyLow = e.key.toLowerCase();
           if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
+            if (e.repeat) return;
             deleteSelectedInDiagram(appState.activeDiagramId);
             return;
           }

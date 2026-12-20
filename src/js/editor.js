@@ -781,7 +781,174 @@
       }
     }
 
+    function isWidgetEl(el) {
+      return Boolean(el && el.nodeType === 1 && (
+        el.classList.contains('diagram-widget') ||
+        el.classList.contains('table-widget') ||
+        el.classList.contains('code-widget') ||
+        el.classList.contains('math-widget')
+      ));
+    }
+
+    function isEmptyEditableLineBlock(el) {
+      if (!el || el.nodeType !== 1 || isWidgetEl(el)) return false;
+      const tag = el.tagName;
+      if (tag === 'BR') return true;
+      if (!['DIV', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE'].includes(tag)) return false;
+      if (el.querySelector('.diagram-widget, .table-widget, .code-widget, .math-widget, img, hr, svg, table, ul, ol')) return false;
+      return (el.textContent || '').replace(/\u200B/g, '').trim() === '';
+    }
+
+    function getPreviousElementSiblingNode(node) {
+      let cur = node ? node.previousSibling : null;
+      while (cur && cur.nodeType !== 1) cur = cur.previousSibling;
+      return cur || null;
+    }
+
+    function getNextElementSiblingNode(node) {
+      let cur = node ? node.nextSibling : null;
+      while (cur && cur.nodeType !== 1) cur = cur.nextSibling;
+      return cur || null;
+    }
+
+    function hasPreviousNonEmptySibling(node) {
+      let cur = node ? node.previousSibling : null;
+      while (cur) {
+        if (cur.nodeType === 1) return true;
+        if (cur.nodeType === 3 && (cur.nodeValue || '').replace(/\u200B/g, '').trim() !== '') return true;
+        cur = cur.previousSibling;
+      }
+      return false;
+    }
+
+    function placeCaretAtEndOfBlock(block, editor) {
+      if (!block || !editor) return;
+      editor.focus();
+      const sel = window.getSelection();
+      const r = document.createRange();
+      if (isEmptyEditableLineBlock(block) && block.tagName !== 'BR') {
+        r.setStart(block, 0);
+        r.collapse(true);
+      } else {
+        r.selectNodeContents(block);
+        r.collapse(false);
+      }
+      sel.removeAllRanges();
+      sel.addRange(r);
+      saveCurrentSelection();
+      updateCursorMetrics();
+    }
+
+    function focusWidgetAfterLineRemoval(widget, editor) {
+      if (!widget) return;
+      if (widget.classList.contains('table-widget')) {
+        const cell = widget.querySelector('th[contenteditable], td[contenteditable]');
+        if (cell) {
+          cell.focus();
+          const sel = window.getSelection();
+          const r = document.createRange();
+          r.selectNodeContents(cell);
+          r.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(r);
+          saveCurrentSelection();
+          updateCursorMetrics();
+          return;
+        }
+      }
+      if (widget.classList.contains('code-widget')) {
+        const ta = widget.querySelector('textarea.code-input-layer');
+        if (ta) {
+          ta.focus();
+          try { ta.setSelectionRange(0, 0); } catch (_) {}
+          updateCursorMetrics();
+          return;
+        }
+      }
+      if (widget.classList.contains('math-widget')) {
+        const ta = widget.querySelector('textarea.math-input-layer:not(.hidden)');
+        if (ta) {
+          ta.focus();
+          try { ta.setSelectionRange(0, 0); } catch (_) {}
+          updateCursorMetrics();
+          return;
+        }
+      }
+      if (!widget.hasAttribute('tabindex')) widget.setAttribute('tabindex', '-1');
+      if (typeof setActiveDiagramFocus === 'function') setActiveDiagramFocus(null);
+      appState.activeShapeContext = null;
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      try { widget.focus({ preventScroll: true }); } catch (_) { widget.focus(); }
+      updateCursorMetrics();
+    }
+
+    function removeEmptyLineAboveWidget(editor, lineNode, nextWidget) {
+      if (!editor || !lineNode || !nextWidget) return;
+      const prevEl = getPreviousElementSiblingNode(lineNode);
+      const tab = getActiveTab();
+      if (tab) {
+        if (typeof flushPendingHistory === 'function') flushPendingHistory(tab.id);
+        if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(tab.id, editor.innerHTML);
+      }
+      lineNode.remove();
+      if (prevEl && editor.contains(prevEl) && !isWidgetEl(prevEl)) {
+        placeCaretAtEndOfBlock(prevEl, editor);
+      } else {
+        focusWidgetAfterLineRemoval(nextWidget, editor);
+      }
+      handleLiveSheetInput(true);
+      if (tab && typeof scheduleHistorySnapshot === 'function') {
+        scheduleHistorySnapshot(tab.id, true);
+      }
+    }
+
+    function insertEmptyLineBeforeWidget(editor, widget) {
+      if (!editor || !widget || widget.parentElement !== editor) return;
+      const tab = getActiveTab();
+      if (tab) {
+        if (typeof flushPendingHistory === 'function') flushPendingHistory(tab.id);
+        if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(tab.id, editor.innerHTML);
+      }
+      const newLine = document.createElement('div');
+      newLine.innerHTML = '<br>';
+      editor.insertBefore(newLine, widget);
+      if (typeof setActiveDiagramFocus === 'function') setActiveDiagramFocus(null);
+      appState.activeShapeContext = null;
+      editor.focus();
+      const sel = window.getSelection();
+      const r = document.createRange();
+      r.setStart(newLine, 0);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      saveCurrentSelection();
+      handleLiveSheetInput(true);
+      if (tab && typeof scheduleHistorySnapshot === 'function') {
+        scheduleHistorySnapshot(tab.id, true);
+      }
+      updateCursorMetrics();
+    }
+
     function handleEditorKeyDown(e) {
+      if (e.key === 'ArrowUp' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !cmdPaletteState.open && !wordAcState.open) {
+        const ed = getActiveEditor();
+        const widget = e.target?.closest?.('.diagram-widget, .table-widget, .code-widget, .math-widget');
+        if (ed && widget && widget.parentElement === ed && !widget.previousElementSibling) {
+          const inTopTextarea = Boolean(
+            e.target.matches?.('textarea.code-input-layer, textarea.math-input-layer') &&
+            e.target.selectionStart === e.target.selectionEnd &&
+            !e.target.value.slice(0, e.target.selectionStart).includes('\n') &&
+            !(typeof sciAcState !== 'undefined' && sciAcState.open && sciAcState.textarea === e.target)
+          );
+          const inTopTableCell = Boolean(e.target.closest?.('th[contenteditable]'));
+          if (inTopTextarea || inTopTableCell || e.target === widget) {
+            e.preventDefault();
+            insertEmptyLineBeforeWidget(ed, widget);
+            return;
+          }
+        }
+      }
       if (e.target.closest('.code-input-layer, .math-input-layer')) return;
       if (cmdPaletteState.open) {
         if (e.key === 'ArrowDown') {
@@ -838,6 +1005,17 @@
       }
       const editor = getActiveEditor();
       const sel = window.getSelection();
+
+      if (editor && sel && sel.rangeCount > 0 && sel.isCollapsed && sel.anchorNode === editor && sel.anchorOffset === 0 && isWidgetEl(editor.firstElementChild)) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          insertEmptyLineBeforeWidget(editor, editor.firstElementChild);
+          return;
+        }
+        if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          insertEmptyLineBeforeWidget(editor, editor.firstElementChild);
+        }
+      }
 
       // Reset txt-grande / txt-chico heading line back to normal txt-mediano on Enter
       if (e.key === 'Enter' && !e.shiftKey && editor && sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
@@ -898,12 +1076,6 @@
         const ancestor = range.commonAncestorContainer;
         const element = ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement;
         if (element?.closest('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget')) return;
-        const isWidgetEl = (el) => Boolean(el && el.nodeType === 1 && (
-          el.classList.contains('diagram-widget') ||
-          el.classList.contains('table-widget') ||
-          el.classList.contains('code-widget') ||
-          el.classList.contains('math-widget')
-        ));
         if (!sel.isCollapsed) {
           const widgets = Array.from(editor.querySelectorAll('.diagram-widget, .table-widget, .code-widget, .math-widget'));
           let removedAny = false;
@@ -926,59 +1098,90 @@
           }
 
           if (block === editor && sel.anchorNode === editor) {
-            if (e.key === 'Backspace' && range.startOffset > 0) {
-              const prev = editor.childNodes[range.startOffset - 1];
-              if (isWidgetEl(prev)) {
+            const nodeAt = range.startOffset < editor.childNodes.length ? editor.childNodes[range.startOffset] : null;
+            const nodeBefore = range.startOffset > 0 ? editor.childNodes[range.startOffset - 1] : null;
+            const isBareEmptyLine = (n) => Boolean(n && ((n.nodeType === 1 && n.tagName === 'BR') || (n.nodeType === 3 && (n.nodeValue || '').replace(/\u200B/g, '').trim() === '')));
+
+            if (isBareEmptyLine(nodeAt)) {
+              const nextEl = getNextElementSiblingNode(nodeAt);
+              if (isWidgetEl(nextEl) && (e.key === 'Delete' || (e.key === 'Backspace' && !hasPreviousNonEmptySibling(nodeAt)))) {
                 e.preventDefault();
-                prev.remove();
-                handleLiveSheetInput();
-                if (typeof scheduleHistorySnapshot === 'function') {
-                  scheduleHistorySnapshot(getActiveTab()?.id, true);
-                }
-                showToast('Componente eliminado');
+                removeEmptyLineAboveWidget(editor, nodeAt, nextEl);
                 return;
               }
             }
-            if (e.key === 'Delete' && range.startOffset < editor.childNodes.length) {
-              const next = editor.childNodes[range.startOffset];
-              if (isWidgetEl(next)) {
+            if (isBareEmptyLine(nodeBefore)) {
+              const nextEl = getNextElementSiblingNode(nodeBefore);
+              if (isWidgetEl(nextEl) && (e.key === 'Backspace' || e.key === 'Delete')) {
                 e.preventDefault();
-                next.remove();
-                handleLiveSheetInput();
-                if (typeof scheduleHistorySnapshot === 'function') {
-                  scheduleHistorySnapshot(getActiveTab()?.id, true);
-                }
-                showToast('Componente eliminado');
+                removeEmptyLineAboveWidget(editor, nodeBefore, nextEl);
+                return;
+              }
+            }
+            if (e.key === 'Backspace' && isWidgetEl(nodeBefore)) {
+              e.preventDefault();
+              if (e.repeat) return;
+              const tab = getActiveTab();
+              if (tab) {
+                if (typeof flushPendingHistory === 'function') flushPendingHistory(tab.id);
+                if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(tab.id, editor.innerHTML);
+              }
+              nodeBefore.remove();
+              handleLiveSheetInput();
+              if (tab && typeof scheduleHistorySnapshot === 'function') {
+                scheduleHistorySnapshot(tab.id, true);
+              }
+              showToast('Componente eliminado');
+              return;
+            }
+            if (e.key === 'Delete' && isWidgetEl(nodeAt)) {
+              e.preventDefault();
+              return;
+            }
+          } else if (block === editor && sel.anchorNode.nodeType === 3) {
+            if ((sel.anchorNode.nodeValue || '').replace(/\u200B/g, '').trim() === '') {
+              const nextEl = getNextElementSiblingNode(sel.anchorNode);
+              if (isWidgetEl(nextEl) && (e.key === 'Delete' || (e.key === 'Backspace' && !hasPreviousNonEmptySibling(sel.anchorNode)))) {
+                e.preventDefault();
+                removeEmptyLineAboveWidget(editor, sel.anchorNode, nextEl);
                 return;
               }
             }
           } else if (block && block !== editor) {
             const isAtStart = range.startOffset === 0 && (sel.anchorNode === block || sel.anchorNode === block.firstChild);
-            const isBlockEmpty = (block.innerText || '').trim() === '';
+            const isBlockEmpty = isEmptyEditableLineBlock(block);
+            const prev = block.previousElementSibling;
+            const next = block.nextElementSibling;
 
-            if (e.key === 'Backspace' && (isAtStart || isBlockEmpty)) {
-              const prev = block.previousElementSibling;
-              if (isWidgetEl(prev)) {
+            if (isBlockEmpty && isWidgetEl(next)) {
+              if (e.key === 'Delete' || (e.key === 'Backspace' && !prev)) {
                 e.preventDefault();
-                prev.remove();
-                handleLiveSheetInput();
-                if (typeof scheduleHistorySnapshot === 'function') {
-                  scheduleHistorySnapshot(getActiveTab()?.id, true);
-                }
-                showToast('Componente eliminado');
+                removeEmptyLineAboveWidget(editor, block, next);
                 return;
               }
             }
-            if (e.key === 'Delete') {
-              const next = block.nextElementSibling;
-              if (isWidgetEl(next) && isBlockEmpty) {
+            if (e.key === 'Backspace' && (isAtStart || isBlockEmpty) && isWidgetEl(prev)) {
+              e.preventDefault();
+              if (e.repeat) return;
+              const tab = getActiveTab();
+              if (tab) {
+                if (typeof flushPendingHistory === 'function') flushPendingHistory(tab.id);
+                if (typeof recordHistorySnapshotNow === 'function') recordHistorySnapshotNow(tab.id, editor.innerHTML);
+              }
+              prev.remove();
+              handleLiveSheetInput();
+              if (tab && typeof scheduleHistorySnapshot === 'function') {
+                scheduleHistorySnapshot(tab.id, true);
+              }
+              showToast('Componente eliminado');
+              return;
+            }
+            if (e.key === 'Delete' && !isBlockEmpty && isWidgetEl(next)) {
+              const afterRange = document.createRange();
+              afterRange.setStart(range.endContainer, range.endOffset);
+              afterRange.setEnd(block, block.childNodes.length);
+              if ((afterRange.toString() || '') === '') {
                 e.preventDefault();
-                next.remove();
-                handleLiveSheetInput();
-                if (typeof scheduleHistorySnapshot === 'function') {
-                  scheduleHistorySnapshot(getActiveTab()?.id, true);
-                }
-                showToast('Componente eliminado');
                 return;
               }
             }
@@ -1962,4 +2165,28 @@
       appState.showStatusBar = !appState.showStatusBar;
       saveTabsToStorage();
       applyVisualPreferences();
+    }
+
+    function bindEditorTopPaddingClicks() {
+      ['liveSheetEditor', 'splitSheetEditor'].forEach(id => {
+        const ed = document.getElementById(id);
+        if (!ed || ed.dataset.topPaddingBound === '1') return;
+        ed.dataset.topPaddingBound = '1';
+        ed.addEventListener('mousedown', (e) => {
+          if (e.button !== 0 || e.target !== ed) return;
+          const first = ed.firstElementChild;
+          if (!isWidgetEl(first)) return;
+          if (e.clientY <= first.getBoundingClientRect().top + 4) {
+            e.preventDefault();
+            if (typeof selectEditingPane === 'function') selectEditingPane(ed.id === 'splitSheetEditor');
+            insertEmptyLineBeforeWidget(ed, first);
+          }
+        });
+      });
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', bindEditorTopPaddingClicks);
+    } else {
+      bindEditorTopPaddingClicks();
     }
