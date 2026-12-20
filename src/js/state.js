@@ -84,6 +84,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       autocorrect: true,
       spellingMode: 'correct',
       personalDictionary: [],
+      showSpellingUnderlines: true,
       showLineNumbers: true,
       showStatusBar: true,
       darkMode: false,
@@ -233,6 +234,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         zoomPercent: appState.zoomPercent, wordWrap: appState.wordWrap,
         autocorrect: appState.autocorrect, wordAutocomplete: appState.wordAutocomplete,
         spellingMode: appState.spellingMode, personalDictionary: appState.personalDictionary,
+        showSpellingUnderlines: appState.showSpellingUnderlines !== false,
         uiStyle: appState.uiStyle, lang: appState.lang,
         showLineNumbers: appState.showLineNumbers, showStatusBar: appState.showStatusBar,
         darkMode: appState.darkMode, splitView: appState.splitView,
@@ -242,7 +244,8 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     function isValidSessionSnapshot(snapshot) {
       const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(id);
-      const validNote = t => t && validId(t.id) && typeof t.title === 'string' && typeof t.html === 'string';
+      const validNote = t => t && validId(t.id) && typeof t.title === 'string' && typeof t.html === 'string' &&
+        (t.ignoredWords === undefined || (Array.isArray(t.ignoredWords) && t.ignoredWords.every(w => typeof w === 'string')));
       if (!snapshot || !Array.isArray(snapshot.tabs) || !snapshot.tabs.length ||
           !snapshot.tabs.every(validNote) || new Set(snapshot.tabs.map(t => t.id)).size !== snapshot.tabs.length) return false;
       if (snapshot.trash !== undefined && (!Array.isArray(snapshot.trash) ||
@@ -252,8 +255,8 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     function applySessionSnapshot(snapshot) {
       if (!isValidSessionSnapshot(snapshot)) return false;
-      appState.tabs = snapshot.tabs;
-      appState.trash = snapshot.trash || [];
+      appState.tabs = snapshot.tabs.map(t => normalizeNoteIgnoredWords({ ...t }));
+      appState.trash = (snapshot.trash || []).map(t => normalizeNoteIgnoredWords({ ...t }));
       const hasTab = id => appState.tabs.some(t => t.id === id);
       appState.activeTabId = hasTab(snapshot.activeTabId) ? snapshot.activeTabId : appState.tabs[0].id;
       appState.splitTabId = hasTab(snapshot.splitTabId) ? snapshot.splitTabId : null;
@@ -265,6 +268,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         ? snapshot.spellingMode : snapshot.autocorrect === false ? 'off' : 'correct';
       appState.autocorrect = appState.spellingMode === 'correct';
       appState.personalDictionary = normalizedSessionWords(snapshot.personalDictionary);
+      appState.showSpellingUnderlines = snapshot.showSpellingUnderlines !== false;
       appState.uiStyle = snapshot.uiStyle === 'win98' ? 'win98' : 'modern';
       appState.lang = snapshot.lang === 'en' ? 'en' : 'es';
       appState.showLineNumbers = snapshot.showLineNumbers !== false;
@@ -298,6 +302,16 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       if (!Array.isArray(words)) return [];
       return [...new Set(words.filter(word => typeof word === 'string')
         .map(word => word.trim().normalize('NFC').toLowerCase()).filter(Boolean))];
+    }
+
+    function normalizeNoteIgnoredWords(note) {
+      if (!note || typeof note !== 'object') return note;
+      if (note.ignoredWords !== undefined) {
+        const clean = normalizedSessionWords(note.ignoredWords).sort();
+        if (clean.length) note.ignoredWords = clean;
+        else delete note.ignoredWords;
+      }
+      return note;
     }
 
     function mergeSessionWords(previous, local, stored) {
@@ -337,8 +351,12 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
           continue;
         }
         const combined = { ...other };
+        const mergedIgnored = mergeSessionWords(old?.ignoredWords, local.ignoredWords, other.ignoredWords).sort();
+        if (mergedIgnored.length) combined.ignoredWords = mergedIgnored;
+        else delete combined.ignoredWords;
         let conflicting = false;
         for (const field of Object.keys(local)) {
+          if (field === 'ignoredWords') continue;
           if (sameSessionValue(local[field], old?.[field])) continue;
           if (!sameSessionValue(other[field], old?.[field]) && !sameSessionValue(other[field], local[field])) conflicting = true;
           combined[field] = local[field];
@@ -393,14 +411,18 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       writers[sessionWriter] = revision;
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...merged, _writers: writers }));
       if (revision !== sessionRevision) return;
+      const prevUnderlines = appState.showSpellingUnderlines;
+      appState.showSpellingUnderlines = merged.showSpellingUnderlines !== false;
+      let shouldRefreshSpelling = prevUnderlines !== appState.showSpellingUnderlines;
       if (!sameSessionValue(appState.personalDictionary, merged.personalDictionary)) {
         appState.personalDictionary = merged.personalDictionary;
-        if (typeof refreshSpellingPreferences === 'function') refreshSpellingPreferences();
+        shouldRefreshSpelling = true;
       }
       const previousTabs = appState.tabs;
       const previousActiveId = appState.activeTabId;
       if (!sameSessionValue(previousTabs, merged.tabs)) {
         appState.tabs = merged.tabs;
+        shouldRefreshSpelling = true;
         if (!merged.tabs.some(t => t.id === appState.activeTabId)) appState.activeTabId = merged.activeTabId;
         const leftTab = merged.tabs.find(t => t.id === appState.activeTabId);
         const formerLeft = previousTabs.find(t => t.id === previousActiveId);
@@ -414,6 +436,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
           renderSplitPane(!nextRight || nextRight.html !== previousRight?.html);
         }
       }
+      if (shouldRefreshSpelling && typeof refreshSpellingPreferences === 'function') refreshSpellingPreferences();
       if (!sameSessionValue(appState.trash, merged.trash)) {
         appState.trash = merged.trash;
         updateTrashBadge();
@@ -533,6 +556,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       closeWordAutocomplete();
       closeScienceAutocomplete();
       if (typeof updateCursorMetrics === 'function') updateCursorMetrics({ skipSaveSelection: true });
+      if (typeof refreshSpellingPreferences === 'function') refreshSpellingPreferences();
     }
 
     for (const eventType of ['pointerdown', 'mousedown', 'focusin', 'input']) {

@@ -510,7 +510,7 @@
       const canonical = new Map();
       for (let i = 0; i < rawWords.length; i++) {
         const w = rawWords[i];
-        if (appState.spellingMode !== 'off' && typeof suggestedSpelling === 'function' && suggestedSpelling(w)) continue;
+        if (appState.spellingMode !== 'off' && typeof suggestedSpelling === 'function' && suggestedSpelling(w, { tab: getActiveTab() })) continue;
         const low = w.toLowerCase();
         freq.set(low, (freq.get(low) || 0) + 1);
         if (!canonical.has(low)) canonical.set(low, w);

@@ -148,7 +148,8 @@
       return {
         id, title: item.title || 'Restaurado.txt', html: item.html || '<div><br></div>',
         filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint, diskConflict: item.diskConflict,
-        versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined)
+        versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined),
+        ...(Array.isArray(item.ignoredWords) && item.ignoredWords.length ? { ignoredWords: [...item.ignoredWords] } : {})
       };
     }
 
@@ -339,7 +340,8 @@
         diskConflict: targetTab.diskConflict,
         title: targetTab.title || 'Sin título.txt',
         html: targetTab.html || '',
-        deletedAt: Date.now()
+        deletedAt: Date.now(),
+        ...(Array.isArray(targetTab.ignoredWords) && targetTab.ignoredWords.length ? { ignoredWords: [...targetTab.ignoredWords] } : {})
       });
 
       if (appState.tabs.length <= 1) {
