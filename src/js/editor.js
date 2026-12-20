@@ -742,7 +742,15 @@
       }
       scheduleHistorySnapshot(tab.id, immediate === true);
       scheduleLineNumbersUpdate();
-      scheduleCursorMetricsUpdate(120);
+      if (immediate === true) {
+        if (cursorMetricsTimer) {
+          clearTimeout(cursorMetricsTimer);
+          cursorMetricsTimer = null;
+        }
+        updateCursorMetrics();
+      } else {
+        scheduleCursorMetricsUpdate(60);
+      }
       scheduleSpellingHighlights();
       if (!document.getElementById('findReplaceBar').classList.contains('hidden')) {
         runFindPreview();
@@ -1425,40 +1433,374 @@
       }
     }
 
-    function updateCursorMetrics() {
+    function isCursorLineBlockEl(el) {
+      return Boolean(el && el.nodeType === 1 && !isWidgetEl(el) && el.matches('div, p, h1, h2, h3, h4, h5, h6, li, blockquote, pre, section, article'));
+    }
+
+    function isCursorStructuralContainerEl(el) {
+      return Boolean(el && el.nodeType === 1 && !isWidgetEl(el) && el.matches('ul, ol, table, thead, tbody, tfoot, tr'));
+    }
+
+    function isCursorBlockBoundaryEl(el) {
+      return Boolean(el && el.nodeType === 1 && (isWidgetEl(el) || isCursorLineBlockEl(el) || isCursorStructuralContainerEl(el) || el.matches('th, td')));
+    }
+
+    function isCursorIgnoredEl(el) {
+      return Boolean(el && el.nodeType === 1 && el.matches('button, select, input, textarea, svg, script, style, [hidden]'));
+    }
+
+    function isCursorStructuralWhitespaceText(node, root) {
+      if (!node || node.nodeType !== Node.TEXT_NODE) return false;
+      const data = node.data || '';
+      if (node.parentNode === root && /^\s*\n\s*$/.test(data)) return true;
+      if (node.parentElement?.matches('ul, ol, table, thead, tbody, tfoot, tr') && /^\s+$/.test(data)) return true;
+      return false;
+    }
+
+    function countVisualChars(str) {
+      return Array.from(String(str || '').replace(/\u200B/g, '')).length;
+    }
+
+    function classifySubtreeForBreak(node, root) {
+      if (!node) return 'empty';
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (isCursorStructuralWhitespaceText(node, root)) return 'empty';
+        return (node.data || '').replace(/\u200B/g, '').length > 0 ? 'inline' : 'empty';
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return 'empty';
+      if (isCursorIgnoredEl(node)) return 'empty';
+      const tag = node.tagName;
+      if (tag === 'BR' || tag === 'IMG' || tag === 'HR') return 'inline';
+      if (isCursorBlockBoundaryEl(node)) return 'block';
+      for (const child of node.childNodes) {
+        const res = classifySubtreeForBreak(child, root);
+        if (res !== 'empty') return res;
+      }
+      return 'empty';
+    }
+
+    function hasInlineContentAfterBreak(node, afterOffset, boundaryBlock, root) {
+      if (node && node.nodeType === Node.TEXT_NODE && afterOffset < node.data.length) {
+        if (node.data.slice(afterOffset).replace(/\u200B/g, '').length > 0) return true;
+      }
+      let cur = node;
+      while (cur && cur !== boundaryBlock) {
+        let sib = cur.nextSibling;
+        while (sib) {
+          const res = classifySubtreeForBreak(sib, root);
+          if (res === 'inline') return true;
+          if (res === 'block') return false;
+          sib = sib.nextSibling;
+        }
+        cur = cur.parentNode;
+      }
+      return false;
+    }
+
+    function measureContainerCursorMetrics(root, targetNode, targetOffset, activeTextarea = null) {
+      let lineCount = 0;
+      let lineOpen = false;
+      let col = 0;
+      let lastClosedCol = 0;
+      let found = false;
+      let curLine = 1;
+      let curCol = 1;
+
+      function ensureLine() {
+        if (!lineOpen) {
+          lineCount++;
+          lineOpen = true;
+          col = 0;
+        }
+      }
+
+      function closeLine() {
+        if (lineOpen) {
+          lastClosedCol = col;
+          lineOpen = false;
+          col = 0;
+        }
+      }
+
+      function recordAtElementBoundary(el, idx) {
+        if (found) return;
+        if (lineOpen) {
+          curLine = lineCount;
+          curCol = col + 1;
+          found = true;
+          return;
+        }
+        const prev = idx > 0 ? el.childNodes[idx - 1] : null;
+        const next = idx < el.childNodes.length ? el.childNodes[idx] : null;
+        const prevClosedBlockOrBreak = Boolean(
+          prev && (
+            (prev.nodeType === 1 && (isCursorBlockBoundaryEl(prev) || prev.tagName === 'BR')) ||
+            (prev.nodeType === 3 && isCursorStructuralWhitespaceText(prev, root) && lineCount > 0)
+          )
+        );
+        const atEndOrBeforeBlock = !next || (next.nodeType === 1 && isCursorBlockBoundaryEl(next));
+        if (idx > 0 && prevClosedBlockOrBreak && atEndOrBeforeBlock && lineCount > 0) {
+          curLine = lineCount;
+          curCol = lastClosedCol + 1;
+        } else {
+          curLine = lineCount + 1;
+          curCol = 1;
+        }
+        found = true;
+      }
+
+      function visitChildren(el, boundaryBlock) {
+        const kids = el.childNodes;
+        for (let i = 0; i < kids.length; i++) {
+          if (!found && el === targetNode && i === targetOffset) {
+            recordAtElementBoundary(el, i);
+          }
+          visit(kids[i], boundaryBlock);
+        }
+        if (!found && el === targetNode && targetOffset >= kids.length) {
+          recordAtElementBoundary(el, kids.length);
+        }
+      }
+
+      function visit(node, boundaryBlock) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          if (isCursorStructuralWhitespaceText(node, root)) {
+            if (!found && node === targetNode) {
+              curLine = Math.max(1, lineCount || 1);
+              curCol = (lineOpen ? col : lastClosedCol) + 1;
+              found = true;
+            }
+            return;
+          }
+          const data = node.data || '';
+          const isTarget = !found && node === targetNode;
+          const clampedOffset = isTarget ? Math.max(0, Math.min(targetOffset, data.length)) : -1;
+          if (data.length === 0) {
+            if (isTarget) {
+              curLine = lineOpen ? lineCount : (lineCount + 1);
+              curCol = lineOpen ? (col + 1) : 1;
+              found = true;
+            }
+            return;
+          }
+          ensureLine();
+          for (let i = 0; i < data.length; i++) {
+            if (isTarget && i === clampedOffset) {
+              curLine = lineCount;
+              curCol = col + 1;
+              found = true;
+            }
+            const ch = data[i];
+            if (ch === '\n') {
+              if (hasInlineContentAfterBreak(node, i + 1, boundaryBlock, root)) {
+                lastClosedCol = col;
+                lineCount++;
+                lineOpen = true;
+                col = 0;
+              } else if (boundaryBlock === root) {
+                closeLine();
+              }
+            } else if (ch !== '\u200B') {
+              const code = data.charCodeAt(i);
+              const prevCode = i > 0 ? data.charCodeAt(i - 1) : 0;
+              if (!(code >= 0xDC00 && code <= 0xDFFF && i > 0 && prevCode >= 0xD800 && prevCode <= 0xDBFF)) {
+                col++;
+              }
+            }
+          }
+          if (isTarget && clampedOffset === data.length) {
+            curLine = lineCount;
+            curCol = (lineOpen ? col : lastClosedCol) + 1;
+            found = true;
+          }
+          return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.tagName === 'BR') {
+          ensureLine();
+          if (hasInlineContentAfterBreak(node, 0, boundaryBlock, root)) {
+            lastClosedCol = col;
+            lineCount++;
+            lineOpen = true;
+            col = 0;
+          } else if (boundaryBlock === root) {
+            closeLine();
+          }
+          return;
+        }
+        if (node.matches('.code-widget, .math-widget')) {
+          closeLine();
+          const startLine = lineCount + 1;
+          const isCode = node.classList.contains('code-widget');
+          const ta = node.querySelector(isCode ? 'textarea.code-input-layer' : 'textarea.math-input-layer');
+          let raw = '';
+          if (ta) {
+            raw = ta.value || '';
+          } else if (isCode && typeof parseCodeWidgetState === 'function') {
+            raw = parseCodeWidgetState(node).code || '';
+          } else if (!isCode && typeof parseMathWidgetState === 'function') {
+            raw = parseMathWidgetState(node).expr || '';
+          }
+          const partsAll = raw.split('\n');
+          const widgetLines = Math.max(1, partsAll.length);
+          if (!found && activeTextarea && ta && activeTextarea === ta) {
+            const caretIdx = ta.selectionDirection === 'backward' ? ta.selectionStart : ta.selectionEnd;
+            const beforeParts = raw.slice(0, caretIdx).split('\n');
+            curLine = startLine + beforeParts.length - 1;
+            curCol = countVisualChars(beforeParts[beforeParts.length - 1]) + 1;
+            found = true;
+          } else if (!found && ((targetNode && node.contains(targetNode)) || (document.activeElement && node.contains(document.activeElement)))) {
+            curLine = startLine;
+            curCol = 1;
+            found = true;
+          }
+          lineCount += widgetLines;
+          lastClosedCol = countVisualChars(partsAll[partsAll.length - 1]);
+          closeLine();
+          return;
+        }
+        if (node.matches('.table-widget')) {
+          closeLine();
+          const startLine = lineCount + 1;
+          const rows = node.querySelectorAll('tr');
+          if (rows.length > 0) {
+            for (const tr of rows) {
+              const rowStartLine = lineCount + 1;
+              let rowMaxLines = 1;
+              let rowLastCol = 0;
+              for (const cell of tr.querySelectorAll('th, td')) {
+                const cellTarget = (!found && targetNode && cell.contains(targetNode)) ? targetNode : null;
+                const m = measureContainerCursorMetrics(cell, cellTarget, targetOffset, null);
+                rowMaxLines = Math.max(rowMaxLines, m.totalLines);
+                rowLastCol = m.lastLineCol;
+                if (m.found && !found) {
+                  curLine = rowStartLine + m.curLine - 1;
+                  curCol = m.curCol;
+                  found = true;
+                }
+              }
+              lineCount += rowMaxLines;
+              lastClosedCol = rowLastCol;
+            }
+          } else {
+            const st = typeof parseTableState === 'function' ? parseTableState(node) : { rows: [] };
+            lineCount += Math.max(1, 1 + (st.rows ? st.rows.length : 0));
+            lastClosedCol = 0;
+          }
+          if (!found && ((targetNode && node.contains(targetNode)) || (document.activeElement && node.contains(document.activeElement)))) {
+            curLine = startLine;
+            curCol = 1;
+            found = true;
+          }
+          closeLine();
+          return;
+        }
+        if (node.matches('.diagram-widget')) {
+          closeLine();
+          const startLine = lineCount + 1;
+          let diagMaxLines = 1;
+          for (const shapeText of node.querySelectorAll('.diagram-shape-text')) {
+            const shapeTarget = (!found && targetNode && shapeText.contains(targetNode)) ? targetNode : null;
+            const m = measureContainerCursorMetrics(shapeText, shapeTarget, targetOffset, null);
+            diagMaxLines = Math.max(diagMaxLines, m.totalLines);
+            if (m.found && !found) {
+              curLine = startLine + m.curLine - 1;
+              curCol = m.curCol;
+              found = true;
+            }
+          }
+          if (!found && ((targetNode && node.contains(targetNode)) || (document.activeElement && node.contains(document.activeElement)))) {
+            curLine = startLine;
+            curCol = 1;
+            found = true;
+          }
+          lineCount += diagMaxLines;
+          lastClosedCol = 0;
+          closeLine();
+          return;
+        }
+        if (isCursorIgnoredEl(node)) return;
+        if (isCursorLineBlockEl(node)) {
+          closeLine();
+          const linesBefore = lineCount;
+          visitChildren(node, node);
+          if (lineCount === linesBefore) ensureLine();
+          closeLine();
+          return;
+        }
+        if (isCursorStructuralContainerEl(node)) {
+          closeLine();
+          visitChildren(node, node);
+          closeLine();
+          return;
+        }
+        visitChildren(node, boundaryBlock);
+      }
+
+      visitChildren(root, root);
+      const finalLastCol = lineOpen ? col : lastClosedCol;
+      if (lineCount === 0) lineCount = 1;
+      return {
+        totalLines: lineCount,
+        curLine: Math.min(lineCount, Math.max(1, curLine)),
+        curCol: Math.max(1, curCol),
+        found,
+        lastLineCol: finalLastCol
+      };
+    }
+
+    function computeEditorCursorMetrics(editor) {
+      const activeEl = document.activeElement;
+      const activeTextarea = (activeEl?.matches?.('.code-input-layer, .math-input-layer') && editor.contains(activeEl)) ? activeEl : null;
+      const sel = window.getSelection();
+      let targetNode = null;
+      let targetOffset = 0;
+      if (activeTextarea) {
+        targetNode = null;
+        targetOffset = 0;
+      } else if (sel && sel.rangeCount > 0 && editor.contains(sel.focusNode)) {
+        targetNode = sel.focusNode;
+        targetOffset = sel.focusOffset;
+      } else if (appState.savedRange && editor.contains(appState.savedRange.endContainer)) {
+        targetNode = appState.savedRange.endContainer;
+        targetOffset = appState.savedRange.endOffset;
+      }
+      return measureContainerCursorMetrics(editor, targetNode, targetOffset, activeTextarea);
+    }
+
+    function updateCursorMetrics(options = {}) {
       const editor = getActiveEditor();
       if (!editor) return;
 
-      const plain = getPlainTextFromEditor();
-      const words = plain.trim() ? plain.trim().split(/\s+/).length : 0;
-      const chars = plain.length;
-      const linesArr = plain.replace(/\n$/, '').split('\n');
-      const totalLines = Math.max(1, plain ? linesArr.length : 1);
+      const plain = getPlainTextFromEditor(editor);
+      const cleanPlain = plain.replace(/\u200B/g, '');
+      const words = cleanPlain.trim() ? cleanPlain.trim().split(/\s+/).length : 0;
+      const chars = cleanPlain.length;
 
-      let curLine = 1;
-      let curCol = 1;
+      const activeEl = document.activeElement;
+      const activeTextarea = (activeEl?.matches?.('.code-input-layer, .math-input-layer') && editor.contains(activeEl)) ? activeEl : null;
+      const metrics = computeEditorCursorMetrics(editor);
+      const totalLines = metrics.totalLines;
+      const curLine = metrics.curLine;
+      const curCol = metrics.curCol;
+
       let selectedLen = 0;
-
+      let selectedText = '';
       const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+
+      if (activeTextarea) {
+        selectedText = activeTextarea.value.slice(activeTextarea.selectionStart, activeTextarea.selectionEnd);
+        selectedLen = countVisualChars(selectedText);
+      } else if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
         const el = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
         const focusedDiagram = document.activeElement?.closest?.('.diagram-widget');
         if ((!el || !el.closest('.diagram-widget')) && !focusedDiagram) {
           appState.activeShapeContext = null;
           setActiveDiagramFocus(null);
         }
-        saveCurrentSelection();
-        const range = sel.getRangeAt(0);
-        selectedLen = range.toString().length;
-
-        const preRange = range.cloneRange();
-        preRange.selectNodeContents(editor);
-        if (editor.contains(sel.focusNode)) {
-          preRange.setEnd(sel.focusNode, sel.focusOffset);
-          const linesToCaret = collectSearchLines(preRange.cloneContents());
-          curLine = Math.max(1, linesToCaret.length);
-          curCol = (linesToCaret.at(-1)?.text.length || 0) + 1;
-        }
+        if (!options?.skipSaveSelection) saveCurrentSelection();
+        selectedText = sel.getRangeAt(0).toString();
+        selectedLen = countVisualChars(selectedText);
 
         let node = sel.anchorNode;
         let detectedSize = 'mediano';
@@ -1488,15 +1830,6 @@
       if (countEl) countEl.textContent = appState.lang === 'en' ? `${totalLines} ln | ${words} words, ${chars} chars` : `${totalLines} lín | ${words} palabras, ${chars} caracteres`;
 
       const selEl = document.getElementById('statusSelectionCount');
-      let selectedText = '';
-      if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
-        selectedText = sel.getRangeAt(0).toString();
-      }
-      const input = document.activeElement;
-      if (input?.matches('.code-input-layer, .math-input-layer') && editor.contains(input)) {
-        selectedText = input.value.slice(input.selectionStart, input.selectionEnd);
-        selectedLen = selectedText.length;
-      }
       if (selEl) {
         if (selectedLen > 0) {
           selEl.textContent = `(${selectedLen} ${appState.lang === 'en' ? 'selected' : 'seleccionados'})`;
@@ -1506,7 +1839,7 @@
         }
       }
 
-      updateTokenCalculatorUI(plain, selectedText, words, chars);
+      updateTokenCalculatorUI(cleanPlain, selectedText, words, chars);
     }
 
     const AI_TOKEN_PROFILES = {
@@ -2185,8 +2518,50 @@
       });
     }
 
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', bindEditorTopPaddingClicks);
-    } else {
+    let cursorSelectionRaf = null;
+    let cursorSelectionListenerBound = false;
+
+    function handleDocumentSelectionChange() {
+      const editor = getActiveEditor();
+      if (!editor) return;
+      const activeEl = document.activeElement;
+      const inTextarea = Boolean(activeEl?.matches?.('.code-input-layer, .math-input-layer') && editor.contains(activeEl));
+      const sel = window.getSelection();
+      const inSelection = Boolean(sel && sel.rangeCount > 0 && (editor.contains(sel.focusNode) || editor.contains(sel.anchorNode)));
+      if (!inTextarea && !inSelection) return;
+      if (cursorSelectionRaf) return;
+      cursorSelectionRaf = requestAnimationFrame(() => {
+        cursorSelectionRaf = null;
+        updateCursorMetrics();
+      });
+    }
+
+    function bindEditorCursorTracking() {
+      if (!cursorSelectionListenerBound) {
+        cursorSelectionListenerBound = true;
+        document.addEventListener('selectionchange', handleDocumentSelectionChange);
+      }
+      ['liveSheetEditor', 'splitSheetEditor'].forEach(id => {
+        const ed = document.getElementById(id);
+        if (!ed || ed.dataset.cursorTrackingBound === '1') return;
+        ed.dataset.cursorTrackingBound = '1';
+        ['keyup', 'click', 'mouseup', 'select', 'focusin'].forEach(evt => {
+          ed.addEventListener(evt, (e) => {
+            if (e.target?.matches?.('.code-input-layer, .math-input-layer')) {
+              updateCursorMetrics();
+            }
+          });
+        });
+      });
+    }
+
+    function initEditorBindings() {
       bindEditorTopPaddingClicks();
+      bindEditorCursorTracking();
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initEditorBindings);
+    } else {
+      initEditorBindings();
     }

@@ -532,6 +532,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       closeCommandPalette();
       closeWordAutocomplete();
       closeScienceAutocomplete();
+      if (typeof updateCursorMetrics === 'function') updateCursorMetrics({ skipSaveSelection: true });
     }
 
     for (const eventType of ['pointerdown', 'mousedown', 'focusin', 'input']) {
@@ -595,10 +596,16 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     function restoreSavedSelection() {
       const targetRoot = getActiveEditableRoot();
+      const sel = window.getSelection();
+      const hasLiveSelectionInTarget = Boolean(
+        targetRoot && sel && sel.rangeCount > 0 &&
+        targetRoot.contains(sel.anchorNode) && targetRoot.contains(sel.focusNode) &&
+        document.activeElement && (document.activeElement === targetRoot || targetRoot.contains(document.activeElement))
+      );
+      if (hasLiveSelectionInTarget) return;
       if (targetRoot) targetRoot.focus();
       if (appState.savedRange && targetRoot && appState.savedRange.startContainer.isConnected && targetRoot.contains(appState.savedRange.startContainer)) {
         try {
-          const sel = window.getSelection();
           sel.removeAllRanges();
           sel.addRange(appState.savedRange);
         } catch (e) {}
