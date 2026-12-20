@@ -203,5 +203,221 @@ module.exports = async function testSession({ run, reload, key }) {
   assert.ok(await run(() => document.getElementById('sessionSaveWarning').hidden));
   await reload();
   assert.equal(await run(() => document.getElementById('liveSheetEditor').textContent), 'Contenido recuperable');
+
+  // REQ-08 + REQ-09: Apertura/cierre cómodo de pestañas y cero toasts de pestañas
+  const toastReset = () => {
+    const el = document.getElementById('notepadToast');
+    const span = document.getElementById('notepadToastText');
+    if (typeof toastTimer !== 'undefined' && toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+    el.classList.add('hidden');
+    span.textContent = '';
+  };
+  const tabsReq = await run(() => {
+    const resetToast = () => {
+      const el = document.getElementById('notepadToast');
+      const span = document.getElementById('notepadToastText');
+      if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+      el.classList.add('hidden');
+      span.textContent = '';
+    };
+    const isToastSilent = () => {
+      const el = document.getElementById('notepadToast');
+      const span = document.getElementById('notepadToastText');
+      return el.classList.contains('hidden') && span.textContent === '';
+    };
+    setLanguage('es');
+    appState.trash = [];
+    appState.tabs = [
+      { id: 't-a', title: 'alpha.txt', html: '<div>Alpha</div>' },
+      { id: 't-b', title: 'beta.txt', html: '<div>Beta</div>' },
+      { id: 't-c', title: 'gamma.txt', html: '<div>Gamma</div>' }
+    ];
+    appState.activeTabId = 't-b';
+    renderAll();
+
+    // 1. Cero toasts en crear, duplicar, cerrar, reabrir, cerrar derecha y cerrar otras
+    resetToast();
+    createNewTab({ afterTabId: 't-a' });
+    const afterTitle = getActiveTab().title;
+    const afterIdx = appState.tabs.findIndex(t => t.id === appState.activeTabId);
+    const toastAfterCreate = isToastSilent();
+    const dup = duplicateTabById('t-a');
+    const dupOk = dup && dup.title === 'alpha (copia).txt' && appState.tabs[1].id === dup.id && isToastSilent();
+    closeTabById(dup.id);
+    const toastAfterClose = isToastSilent();
+    const reopened = reopenLastClosedTab();
+    const reopenOk = reopened && reopened.title === 'alpha (copia).txt' && appState.tabs[1].id === reopened.id && isToastSilent();
+
+    // 2. Clic central en pestaña inactiva conserva foco y selección en el editor activo
+    switchTab('t-a');
+    const ed = getActiveEditor();
+    ed.focus();
+    const alphaNode = ed.firstChild.firstChild;
+    getSelection().setBaseAndExtent(alphaNode, 1, alphaNode, 4);
+    const beforeRange = [getSelection().toString(), getSelection().anchorOffset, getSelection().focusOffset];
+    const inactiveTabEl = document.querySelector('#tabsStrip [data-tab-id="t-c"]');
+    resetToast();
+    inactiveTabEl.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    const afterMiddleClick = {
+      removed: !appState.tabs.some(t => t.id === 't-c'),
+      inTrash: appState.trash[0]?.tabId === 't-c' && appState.trash[0]?.closedIndex === appState.tabs.length,
+      keptNode: getSelection().anchorNode === alphaNode,
+      keptSel: [getSelection().toString(), getSelection().anchorOffset, getSelection().focusOffset],
+      keptFocus: document.activeElement === ed,
+      silent: isToastSilent()
+    };
+
+    // 3. Cerrar pestaña activa en posición intermedia activa la pestaña siguiente y dblclick en X no renombra
+    const activeOrderBefore = appState.tabs.map(t => t.id);
+    const middleId = activeOrderBefore[1];
+    const expectedNextId = activeOrderBefore[2];
+    switchTab(middleId);
+    const closeBtn = document.querySelector(`#tabsStrip [data-tab-id="${middleId}"] .tab-close-btn`);
+    closeBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const renameOpenedOnCloseDblClick = Boolean(document.querySelector('.inline-tab-rename-input'));
+    resetToast();
+    closeBtn.click();
+    const nextAfterMiddleClose = getActiveTab().id;
+    const silentAfterBtnClose = isToastSilent();
+
+    // 4. Doble clic en espacio vacío de #tabsBarTrack (web vs desktop) y scroll horizontal con rueda
+    const track = document.getElementById('tabsBarTrack');
+    const countBeforeWebDbl = appState.tabs.length;
+    document.documentElement.classList.remove('is-desktop');
+    track.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const countAfterWebDbl = appState.tabs.length;
+    document.documentElement.classList.add('is-desktop');
+    track.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+    const countAfterDesktopDbl = appState.tabs.length;
+    document.documentElement.classList.remove('is-desktop');
+
+    const strip = document.getElementById('tabsStrip');
+    const savedWidth = strip.style.width;
+    strip.style.width = '180px';
+    strip.scrollLeft = 0;
+    const prevScroll = strip.scrollLeft;
+    track.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true, cancelable: true }));
+    const scrolledRight = strip.scrollLeft > prevScroll;
+    strip.style.width = savedWidth;
+
+    // 5. Menú contextual: disabled states, cerrar a la derecha, cerrar otras e i18n EN
+    appState.tabs = [
+      { id: 'm-1', title: 'uno.txt', html: '<div>1</div>' },
+      { id: 'm-2', title: 'dos.txt', html: '<div>2</div>' },
+      { id: 'm-3', title: 'tres.txt', html: '<div>3</div>' }
+    ];
+    appState.activeTabId = 'm-1';
+    appState.trash = [];
+    renderAll();
+    openTabContextMenu(10, 10, 'm-3');
+    const lastTabMenuState = [
+      document.getElementById('ctxReopenClosedTabBtn').disabled,
+      document.getElementById('ctxCloseOtherTabsBtn').disabled,
+      document.getElementById('ctxCloseRightTabsBtn').disabled
+    ];
+    closeTabContextMenu();
+
+    resetToast();
+    openTabContextMenu(10, 10, 'm-1');
+    triggerCloseRightFromContextMenu();
+    const afterCloseRight = [appState.tabs.map(t => t.id), appState.trash.length, isToastSilent()];
+
+    reopenLastClosedTab();
+    reopenLastClosedTab();
+    openTabContextMenu(10, 10, 'm-2');
+    const midMenuEnabled = [
+      document.getElementById('ctxReopenClosedTabBtn').disabled,
+      document.getElementById('ctxCloseOtherTabsBtn').disabled,
+      document.getElementById('ctxCloseRightTabsBtn').disabled
+    ];
+    resetToast();
+    triggerCloseOthersFromContextMenu();
+    const afterCloseOthers = [appState.tabs.map(t => t.id), isToastSilent()];
+
+    setLanguage('en');
+    const ctxEn = document.getElementById('tabContextMenu').textContent;
+    const menuArchivoEn = document.getElementById('menuArchivo').textContent;
+    const shortcutsEn = document.getElementById('shortcutsGuideModal').textContent;
+    const newTabBtnTitleEn = document.getElementById('newTabBtn').title;
+    setLanguage('es');
+
+    return {
+      afterIdx, afterTitle, toastAfterCreate, dupOk, toastAfterClose, reopenOk,
+      beforeRange, afterMiddleClick, renameOpenedOnCloseDblClick,
+      nextMatchesExpected: nextAfterMiddleClose === expectedNextId,
+      silentAfterBtnClose,
+      webDblAdded: countAfterWebDbl === countBeforeWebDbl + 1,
+      desktopDblBlocked: countAfterDesktopDbl === countAfterWebDbl,
+      scrolledRight,
+      lastTabMenuState, afterCloseRight, midMenuEnabled, afterCloseOthers,
+      enTranslated: ctxEn.includes('New tab to the right') && ctxEn.includes('Duplicate tab') &&
+        ctxEn.includes('Reopen closed tab') && ctxEn.includes('Close other tabs') &&
+        ctxEn.includes('Close tabs to the right') &&
+        menuArchivoEn.includes('Reopen closed tab') &&
+        shortcutsEn.includes('Reopen last closed tab') &&
+        shortcutsEn.includes('Next / previous tab') &&
+        newTabBtnTitleEn.includes('New tab')
+    };
+  });
+
+  assert.equal(tabsReq.afterIdx, 1);
+  assert.match(tabsReq.afterTitle, /^Sin título \d+\.txt$/);
+  assert.equal(tabsReq.toastAfterCreate, true);
+  assert.equal(tabsReq.dupOk, true);
+  assert.equal(tabsReq.toastAfterClose, true);
+  assert.equal(tabsReq.reopenOk, true);
+  assert.deepEqual(tabsReq.afterMiddleClick, {
+    removed: true,
+    inTrash: true,
+    keptNode: true,
+    keptSel: tabsReq.beforeRange,
+    keptFocus: true,
+    silent: true
+  });
+  assert.equal(tabsReq.renameOpenedOnCloseDblClick, false);
+  assert.equal(tabsReq.nextMatchesExpected, true);
+  assert.equal(tabsReq.silentAfterBtnClose, true);
+  assert.equal(tabsReq.webDblAdded, true);
+  assert.equal(tabsReq.desktopDblBlocked, true);
+  assert.equal(tabsReq.scrolledRight, true);
+  assert.deepEqual(tabsReq.lastTabMenuState, [true, false, true]);
+  assert.deepEqual(tabsReq.afterCloseRight, [['m-1'], 2, true]);
+  assert.deepEqual(tabsReq.midMenuEnabled, [true, false, false]);
+  assert.deepEqual(tabsReq.afterCloseOthers, [['m-2'], true]);
+  assert.equal(tabsReq.enTranslated, true);
+
+  // 6. Atajos de teclado universales (Ctrl+T, Ctrl+N, Ctrl+W, Ctrl+F4, Ctrl+Shift+T, Alt+Shift+W, Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageDown, Ctrl+PageUp)
+  await run(() => {
+    appState.trash = [];
+    appState.tabs = [
+      { id: 'k-1', title: 'k1.txt', html: '<div>K1</div>' },
+      { id: 'k-2', title: 'k2.txt', html: '<div>K2</div>' }
+    ];
+    appState.activeTabId = 'k-1';
+    renderAll();
+  });
+  await run(toastReset);
+  await key('T', ['control']);
+  assert.equal(await run(() => appState.tabs.length), 3);
+  assert.equal(await run(() => document.getElementById('notepadToast').classList.contains('hidden')), true);
+  await key('N', ['control']);
+  assert.equal(await run(() => appState.tabs.length), 4);
+  await key('W', ['control']);
+  assert.equal(await run(() => appState.tabs.length), 3);
+  await key('T', ['control', 'shift']);
+  assert.equal(await run(() => appState.tabs.length), 4);
+  await key('F4', ['control']);
+  assert.equal(await run(() => appState.tabs.length), 3);
+  await key('W', ['alt', 'shift']);
+  assert.equal(await run(() => appState.tabs.length), 4);
+  await run(() => switchTab('k-1'));
+  await key('Tab', ['control']);
+  assert.equal(await run(() => getActiveTab().id), 'k-2');
+  await key('Tab', ['control', 'shift']);
+  assert.equal(await run(() => getActiveTab().id), 'k-1');
+  await key('PageDown', ['control']);
+  assert.equal(await run(() => getActiveTab().id), 'k-2');
+  await key('PageUp', ['control']);
+  assert.equal(await run(() => getActiveTab().id), 'k-1');
 };
 

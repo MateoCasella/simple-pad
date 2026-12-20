@@ -103,6 +103,13 @@
         'Cancelar': 'Cancel',
         'Guardar': 'Save',
         'Derecha:': 'Right:',
+        'Nueva pestaña al lado': 'New tab to the right',
+        'Duplicar pestaña': 'Duplicate tab',
+        'Reabrir pestaña cerrada': 'Reopen closed tab',
+        'Reabrir última pestaña cerrada': 'Reopen last closed tab',
+        'Cerrar otras pestañas': 'Close other tabs',
+        'Cerrar pestañas a la derecha': 'Close tabs to the right',
+        'Siguiente / anterior pestaña': 'Next / previous tab',
         'Abrir en vista dividida': 'Open in split view',
         'Enviar a Papelera (15 días)': 'Send to Recycle Bin (15 days)',
         'Cerrar pestaña': 'Close tab',
@@ -273,6 +280,11 @@
           : `Ajuste de línea: ${appState.wordWrap ? 'Sí' : 'No'}`;
       }
       if (typeof renderTabsStrip === 'function') renderTabsStrip();
+      const newTabBtn = document.getElementById('newTabBtn');
+      if (newTabBtn) {
+        newTabBtn.title = lang === 'en' ? 'New tab (Ctrl+T · Alt+N)' : 'Nueva pestaña (Ctrl+T · Alt+N)';
+        newTabBtn.setAttribute('aria-label', lang === 'en' ? 'New tab' : 'Nueva pestaña');
+      }
       renderInlineCommandsDocs();
       if (typeof mountAllMathWidgetsInEditor === 'function') {
         mountAllMathWidgetsInEditor(document.getElementById('liveSheetEditor'));

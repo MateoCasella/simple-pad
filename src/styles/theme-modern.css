@@ -240,6 +240,20 @@ html.theme-modern #lineNumbersGutter {
   padding-bottom: 0 !important;
   font-size: 11px !important;
 }
+html.theme-modern header [data-tab-id] {
+  min-height: 27px !important;
+  padding: 3px 6px 3px 10px !important;
+}
+html.theme-modern #newTabBtn {
+  width: 24px !important;
+  height: 24px !important;
+  min-height: 24px !important;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
 html.theme-modern #tabsStrip [data-tab-id] {
   border: 1px solid #d4d4d8 !important;
   border-bottom: none !important;
