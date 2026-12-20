@@ -162,6 +162,227 @@ module.exports = async ({ run, reload, key }) => {
     correctedShape: 'también'
   });
 
+  // REQ-04: Acentos en español, regla -ción, ¿/¡ contextuales, límites de palabra y autocompletado con tildes
+  const req04DictAndRules = await run(() => {
+    applyLanguage('es');
+    setSpellingMode('correct');
+    const typePhrase = (text, trail = ' ') => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div><br></div>';
+      ed.focus();
+      getSelection().collapse(ed.firstElementChild, 0);
+      document.execCommand('insertText', false, text);
+      if (trail) document.execCommand('insertText', false, trail);
+      return getPlainTextFromEditor().trimEnd();
+    };
+    const unblocked = {
+      numero: typePhrase('numero'),
+      pagina: typePhrase('pagina'),
+      paginas: typePhrase('paginas'),
+      ultimo: typePhrase('ultimo'),
+      modulo: typePhrase('modulo'),
+      grafico: typePhrase('grafico'),
+      tenia: typePhrase('tenia')
+    };
+    const ambiguousKept = ['publica', 'publico', 'practica', 'seria', 'valido', 'hacia', 'sabia', 'hablo', 'esta']
+      .map(w => [w, typePhrase(w)]);
+    const expandedPairs = [
+      ['cancion', 'canción'], ['solucion', 'solución'], ['accion', 'acción'],
+      ['refactorizacion', 'refactorización'], ['retroalimentacion', 'retroalimentación'],
+      ['sesion', 'sesión'], ['arbol', 'árbol'], ['lapiz', 'lápiz'], ['util', 'útil'],
+      ['examenes', 'exámenes'], ['imagenes', 'imágenes'], ['telefono', 'teléfono'],
+      ['musica', 'música'], ['sabado', 'sábado'], ['miercoles', 'miércoles'],
+      ['jamas', 'jamás'], ['quizas', 'quizás'], ['atras', 'atrás'],
+      ['aca', 'acá'], ['alla', 'allá'], ['estan', 'están'], ['seran', 'serán'],
+      ['tendran', 'tendrán'], ['salio', 'salió'], ['escribio', 'escribió'],
+      ['construyo', 'construyó'], ['querria', 'querría'], ['espanol', 'español'],
+      ['tamano', 'tamaño'], ['diseno', 'diseño'], ['contrasena', 'contraseña'],
+      ['Arbol', 'Árbol'], ['Unico', 'Único'], ['Indice', 'Índice'],
+      ['Exito', 'Éxito'], ['Optimo', 'Óptimo'],
+      ['suspicion', 'suspicion'], ['coercion', 'coercion'], ['scion', 'scion']
+    ].map(([src, exp]) => [src, typePhrase(src), exp]);
+
+    applyLanguage('en');
+    const enSkipped = ['numero', 'cancion', 'refactorizacion'].map(w => [w, typePhrase(w)]);
+    applyLanguage('es');
+
+    // ¿/¡ contextuales al escribir palabra a palabra
+    const typeSeq = (chars) => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div><br></div>';
+      ed.focus();
+      getSelection().collapse(ed.firstElementChild, 0);
+      for (const ch of chars) document.execCommand('insertText', false, ch);
+      return getPlainTextFromEditor();
+    };
+    const contextual = {
+      comoEstas: typeSeq(['¿', 'como', ' ', 'estas', '?']),
+      quePaso: typeSeq(['¿', 'que', ' ', 'paso']),
+      porQueSalio: typeSeq(['¿', 'por', ' ', 'que', ' ', 'salio', '?']),
+      hastaCuando: typeSeq(['¿', 'hasta', ' ', 'cuando', ' ', 'estara', '?']),
+      dondeEsta: typeSeq(['¿', 'donde', ' ', 'esta', ' ', 'el', ' ', 'archivo', '?']),
+      exclamativo: typeSeq(['¡', 'que', ' ', 'facil', '!']),
+      declarativo: typeSeq(['como', ' ', 'estas', ' ', 'notas', ' '])
+    };
+
+    // Límites de puntuación inmediata y exclusiones técnicas
+    const punct = {
+      comma: typeSeq(['tambien', ',']),
+      bang: typeSeq(['facil', '!']),
+      paren: typeSeq(['(', 'informacion', ')']),
+      guillemet: typeSeq(['«', 'aplicacion', '»']),
+      emdash: typeSeq(['—', 'ademas', '—']),
+      exclusions: typePhrase('https://x/codigo codigo.js obj.codigo --version -codigo /fisica')
+    };
+
+    return { unblocked, ambiguousKept, expandedPairs, enSkipped, contextual, punct };
+  });
+  assert.deepEqual(req04DictAndRules.unblocked, {
+    numero: 'número', pagina: 'página', paginas: 'páginas',
+    ultimo: 'último', modulo: 'módulo', grafico: 'gráfico', tenia: 'tenía'
+  });
+  for (const [orig, got] of req04DictAndRules.ambiguousKept) {
+    assert.equal(got, orig, `Palabra ambigua alterada: ${orig} -> ${got}`);
+  }
+  for (const [orig, got, exp] of req04DictAndRules.expandedPairs) {
+    assert.equal(got, exp, `Corrección esperada para ${orig}`);
+  }
+  for (const [orig, got] of req04DictAndRules.enSkipped) {
+    assert.equal(got, orig, `En inglés no debe corregir ${orig}`);
+  }
+  assert.deepEqual(req04DictAndRules.contextual, {
+    comoEstas: '¿cómo estás?',
+    quePaso: '¿qué paso',
+    porQueSalio: '¿por qué salió?',
+    hastaCuando: '¿hasta cuándo estará?',
+    dondeEsta: '¿dónde está el archivo?',
+    exclamativo: '¡qué fácil!',
+    declarativo: 'como estas notas '
+  });
+  assert.deepEqual(req04DictAndRules.punct, {
+    comma: 'también,',
+    bang: 'fácil!',
+    paren: '(información)',
+    guillemet: '«aplicación»',
+    emdash: '—además—',
+    exclusions: 'https://x/codigo codigo.js obj.codigo --version -codigo /fisica'
+  });
+
+  // Undo tras puntuación conserva la coma
+  await run(() => {
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div><br></div>';
+    ed.focus();
+    getSelection().collapse(ed.firstElementChild, 0);
+    document.execCommand('insertText', false, 'tambien');
+    document.execCommand('insertText', false, ',');
+  });
+  assert.equal(await run(() => getPlainTextFromEditor()), 'también,');
+  await key('Z', ['control']);
+  assert.equal(await run(() => getPlainTextFromEditor()), 'tambien,');
+
+  // Solo sugerir: resalta y sugiere ¿como estas? contextualmente
+  await run(() => {
+    setSpellingMode('suggest');
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div>¿como estas?</div>';
+    handleLiveSheetInput(true);
+  });
+  await waitForHighlights();
+  const suggestCtx = await run(() => {
+    const ranges = [...(CSS.highlights.get('note-spelling') || [])];
+    const words = ranges.map(r => r.toString());
+    const suggestions = ranges.map(r => {
+      const rect = r.getBoundingClientRect();
+      return spellingContextAt(rect.x + rect.width / 2, rect.y + rect.height / 2).suggestion;
+    });
+    return { words, suggestions };
+  });
+  assert.deepEqual(suggestCtx, { words: ['como', 'estas'], suggestions: ['cómo', 'estás'] });
+
+  // Límites Enter, Shift+Enter, encabezado .txt-grande + Enter y Tab en celda de tabla
+  await run(() => {
+    setSpellingMode('correct');
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div><br></div>';
+    ed.focus();
+    getSelection().collapse(ed.firstElementChild, 0);
+    document.execCommand('insertText', false, 'tambien');
+    ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertParagraph', bubbles: true, cancelable: true }));
+    document.execCommand('insertParagraph');
+    document.execCommand('insertText', false, 'despues');
+    ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertLineBreak', bubbles: true, cancelable: true }));
+    document.execCommand('insertLineBreak');
+    document.execCommand('insertText', false, 'ademas');
+  });
+  assert.equal(await run(() => getPlainTextFromEditor()), 'también\ndespués\nademas');
+  await run(() => {
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div class="txt-grande">configuracion</div>';
+    ed.focus();
+    getSelection().collapse(ed.firstElementChild.firstChild, 13);
+  });
+  await key('Enter');
+  const headingEnter = await run(() => ({
+    first: getActiveEditor().children[0]?.textContent,
+    secondClass: getActiveEditor().children[1]?.className
+  }));
+  assert.deepEqual(headingEnter, { first: 'configuración', secondClass: 'txt-mediano' });
+
+  await run(() => {
+    createNewTab();
+    insertTableInSheet();
+    const td = getActiveEditor().querySelector('tbody td[contenteditable]');
+    td.innerHTML = 'pagina';
+    td.focus();
+    getSelection().collapse(td.firstChild, 6);
+  });
+  await key('Tab');
+  const tabCell = await run(() => {
+    const tbl = getActiveEditor().querySelector('.table-widget');
+    return {
+      text: tbl.querySelector('tbody td').textContent.trim(),
+      saved: parseTableState(tbl).rows[0][0].trim()
+    };
+  });
+  assert.deepEqual(tabCell, { text: 'página', saved: 'página' });
+
+  // Autocompletado sin tildes encuentra palabras acentuadas y excluye typos conocidos
+  const acFold = await run(() => {
+    appState.wordAutocomplete = true;
+    setSpellingMode('correct');
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div>rápido configuración tambien</div><div>rap</div>';
+    ed.focus();
+    getSelection().collapse(ed.children[1].firstChild, 3);
+    evaluateWordAutocompleteAtCaret();
+    const rapItems = [...wordAcState.items];
+
+    ed.children[1].textContent = 'configur';
+    getSelection().collapse(ed.children[1].firstChild, 8);
+    evaluateWordAutocompleteAtCaret();
+    const cfgItems = [...wordAcState.items];
+
+    ed.children[1].textContent = 'tam';
+    getSelection().collapse(ed.children[1].firstChild, 3);
+    evaluateWordAutocompleteAtCaret();
+    const typoItems = [...wordAcState.items];
+    closeWordAutocomplete();
+    applyLanguage('es');
+    setSpellingMode('off');
+    return { rapItems, cfgItems, typoItems };
+  });
+  assert.ok(acFold.rapItems.includes('rápido'));
+  assert.ok(acFold.cfgItems.includes('configuración'));
+  assert.ok(!acFold.typoItems.includes('tambien'));
+
   // Exercise the callbacks passed into Electron's native context menu.
   const actions = [];
   const sender = {isDestroyed:()=>false,send:(...args)=>actions.push(args)};

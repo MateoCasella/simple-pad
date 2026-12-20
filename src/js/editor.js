@@ -499,6 +499,10 @@
       if (pop) pop.classList.add('hidden');
     }
 
+    function foldAutocompleteAccents(str) {
+      return String(str || '').normalize('NFD').replace(/[\u0300-\u0302\u0308]/g, '').normalize('NFC');
+    }
+
     function collectWordsFromActiveSheet(excludePrefixLower) {
       const plain = getPlainTextFromEditor();
       const rawWords = plain.match(/[\p{L}\p{M}\p{N}_]{4,}/gu) || [];
@@ -506,6 +510,7 @@
       const canonical = new Map();
       for (let i = 0; i < rawWords.length; i++) {
         const w = rawWords[i];
+        if (appState.spellingMode !== 'off' && typeof suggestedSpelling === 'function' && suggestedSpelling(w)) continue;
         const low = w.toLowerCase();
         freq.set(low, (freq.get(low) || 0) + 1);
         if (!canonical.has(low)) canonical.set(low, w);
@@ -605,6 +610,7 @@
 
       const prefix = m[2];
       const prefixLow = prefix.toLowerCase();
+      const foldedPrefix = foldAutocompleteAccents(prefixLow);
       const startOffset = sel.anchorOffset - prefix.length;
       if (startOffset === 0 && /[\p{L}\p{M}\p{N}_]/u.test(getAdjacentInlineChar(node, -1, editor))) {
         closeWordAutocomplete();
@@ -614,7 +620,7 @@
       const { freq, canonical } = collectWordsFromActiveSheet(prefixLow);
       const candidates = [];
       freq.forEach((count, low) => {
-        if (low.startsWith(prefixLow) && low.length > prefixLow.length) {
+        if ((low.startsWith(prefixLow) || foldAutocompleteAccents(low).startsWith(foldedPrefix)) && low.length > prefixLow.length) {
           candidates.push({ word: canonical.get(low), count });
         }
       });
