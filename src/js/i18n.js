@@ -45,6 +45,7 @@
         'Ajuste de línea': 'Word wrap',
         'Autocompletado de palabras': 'Word autocomplete',
         'Autocorrector ortográfico': 'Spellcheck & autocorrect',
+        'Subrayados de corrección': 'Spelling underlines',
         'Convertir selección a MAYÚSCULAS': 'Convert selection to UPPERCASE',
         'Convertir selección a minúsculas': 'Convert selection to lowercase',
         'Convertir a MAYÚSCULAS': 'Convert to UPPERCASE',

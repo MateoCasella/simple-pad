@@ -4,7 +4,7 @@ function configureSpelling(session, config) {
   if (!config || !['off', 'suggest', 'correct'].includes(config.mode) || !Array.isArray(config.words)) return;
   const language = config.language === 'en' ? 'en-US' : 'es';
   const prior = previousConfig.get(session);
-  const enabled = config.mode !== 'off';
+  const enabled = config.mode !== 'off' && config.underlines !== false;
   if (!prior || prior.enabled !== enabled) session.setSpellCheckerEnabled(enabled);
   if (enabled && process.platform !== 'darwin' && prior?.language !== language) {
     const available = session.availableSpellCheckerLanguages;
@@ -30,6 +30,7 @@ function spellingMenuItems(contents, params, context) {
   return [
     ...[...suggestions].slice(0, 5).map(text => ({ label: text, click: () => send('replace', text) })),
     { label: language === 'en' ? 'Add to my dictionary' : 'Agregar a mi diccionario', click: () => send('add') },
+    { label: language === 'en' ? 'Ignore in this note' : 'Ignorar en esta nota', click: () => send('ignore') },
     { type: 'separator' }
   ];
 }

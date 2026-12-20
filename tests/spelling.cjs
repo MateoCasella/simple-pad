@@ -383,18 +383,170 @@ module.exports = async ({ run, reload, key }) => {
   assert.ok(acFold.cfgItems.includes('configuración'));
   assert.ok(!acFold.typoItems.includes('tambien'));
 
+  // REQ-05: Ignorar palabras por nota y alternar subrayados globalmente
+  await run(() => {
+    applyLanguage('es');
+    setSpellingUnderlines(true);
+    setSpellingMode('suggest');
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div>tambien Tambien TAMBIEN grasias</div>';
+    handleLiveSheetInput(true);
+  });
+  await waitForHighlights();
+  const req05Ctx = await run(() => {
+    const firstRange = [...(CSS.highlights.get('note-spelling') || [])].find(r => r.toString() === 'tambien');
+    if (!firstRange) return { opened: false, labels: [] };
+    const rect = firstRange.getBoundingClientRect();
+    const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2;
+    const ctx = spellingContextAt(cx, cy);
+    getActiveEditor().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: cx, clientY: cy }));
+    const menu = document.getElementById('browserSpellingMenu');
+    const labels = [...menu.querySelectorAll('button')].map(b => b.textContent);
+    const ignoreBtn = [...menu.querySelectorAll('button')].find(b => b.textContent === 'Ignorar en esta nota');
+    if (ignoreBtn) ignoreBtn.click();
+    return { opened: menu.matches(':popover-open') === false && Boolean(ignoreBtn), labels, ctxWord: ctx.word, ignored: [...(getActiveTab().ignoredWords || [])] };
+  });
+  assert.deepEqual(req05Ctx.labels, ['también', 'Agregar a mi diccionario', 'Ignorar en esta nota']);
+  assert.equal(req05Ctx.ctxWord, 'tambien');
+  assert.deepEqual(req05Ctx.ignored, ['tambien']);
+  await waitForHighlights();
+  assert.deepEqual(await run(() => [...(CSS.highlights.get('note-spelling') || [])].map(r => r.toString())), ['grasias']);
+
+  // En modo corregir: 'tambien' ignorado no se reescribe en Nota A, 'grasias' sí
+  const tabAId = await run(() => getActiveTab().id);
+  const noteAAutocorrect = await run(() => {
+    setSpellingMode('correct');
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div><br></div>';
+    ed.focus();
+    getSelection().collapse(ed.firstElementChild, 0);
+    document.execCommand('insertText', false, 'tambien');
+    document.execCommand('insertText', false, ' ');
+    document.execCommand('insertText', false, 'grasias');
+    document.execCommand('insertText', false, ' ');
+    return getPlainTextFromEditor().trimEnd();
+  });
+  assert.equal(noteAAutocorrect, 'tambien gracias');
+
+  // Aislamiento en vista dividida: Nota A (izquierda, ignora 'tambien') vs Nota B (derecha, no lo ignora)
+  await run((aId) => {
+    setSpellingMode('suggest');
+    const tabA = appState.tabs.find(t => t.id === aId);
+    tabA.html = '<div>tambien</div>';
+    createNewTab();
+    const tabB = getActiveTab();
+    tabB.html = '<div>tambien</div>';
+    switchTab(aId);
+    toggleSplitView(true);
+    selectSplitTab(tabB.id);
+    renderAll();
+  }, tabAId);
+  await waitForHighlights();
+  const splitHl = await run(() => [...(CSS.highlights.get('note-spelling') || [])].map(r => ({
+    text: r.toString(),
+    inSplit: document.getElementById('splitSheetEditor').contains(r.startContainer)
+  })));
+  assert.deepEqual(splitHl, [{ text: 'tambien', inSplit: true }]);
+
+  const splitAutocorrect = await run(() => {
+    setSpellingMode('correct');
+    const right = document.getElementById('splitSheetEditor');
+    selectEditingPane(true);
+    right.innerHTML = '<div><br></div>';
+    right.focus();
+    getSelection().collapse(right.firstElementChild, 0);
+    document.execCommand('insertText', false, 'tambien');
+    document.execCommand('insertText', false, ' ');
+    const txt = getPlainTextFromEditor(right).trimEnd();
+    selectEditingPane(false);
+    toggleSplitView(false);
+    return txt;
+  });
+  assert.equal(splitAutocorrect, 'también');
+
+  // Papelera y snapshot de sesión preservan ignoredWords; quitar desde ajustes restaura el subrayado
+  await run((aId) => {
+    switchTab(aId);
+    closeTabById(aId);
+    restoreTabFromTrash(appState.trash[0].id);
+    const snap = getSessionSnapshot();
+    applySessionSnapshot(snap);
+    setSpellingMode('suggest');
+    renderAll();
+  }, tabAId);
+  assert.deepEqual(await run(() => getActiveTab().ignoredWords), ['tambien']);
+  await run(() => {
+    openSpellingSettings();
+    const btn = document.querySelector('#noteIgnoredWordList button');
+    if (btn) btn.click();
+    document.getElementById('spellingClose').click();
+  });
+  assert.equal(await run(() => Object.hasOwn(getActiveTab(), 'ignoredWords')), false);
+  await waitForHighlights();
+  assert.deepEqual(await run(() => [...(CSS.highlights.get('note-spelling') || [])].map(r => r.toString())), ['tambien']);
+
+  // Alternar subrayados globalmente oculta subrayados pero mantiene autocorrección activa y traduce en inglés
+  const globalToggleRes = await run(() => {
+    setSpellingMode('correct');
+    document.querySelector('#menuFormato [onclick*="toggleSpellingUnderlines"]').click();
+    const checkAfterOff = document.getElementById('menuCheckSpellingUnderlines').textContent;
+    const editorSpellOff = document.getElementById('liveSheetEditor').spellcheck;
+    const hasHighlightOff = CSS.highlights.has('note-spelling');
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div><br></div>';
+    ed.focus();
+    getSelection().collapse(ed.firstElementChild, 0);
+    document.execCommand('insertText', false, 'tambien');
+    document.execCommand('insertText', false, ' ');
+    const autocorrectStillWorks = getPlainTextFromEditor().trimEnd();
+    const snap = getSessionSnapshot();
+    applySessionSnapshot(snap);
+    const persistedOff = appState.showSpellingUnderlines;
+    applyLanguage('en');
+    openSpellingSettings();
+    const enMenuLabel = document.querySelector('#menuFormato [onclick*="toggleSpellingUnderlines"] span').textContent;
+    const enDialogLabel = document.getElementById('spellingUnderlinesLabel').textContent;
+    const enCheckState = document.getElementById('spellingUnderlinesToggle').checked;
+    ignoreWordInTab('grasias', getActiveTab());
+    renderSpellingSettings();
+    const enIgnoredTitle = document.getElementById('noteIgnoredWordsTitle').textContent;
+    document.getElementById('spellingClose').click();
+    unignoreWordInTab('grasias', getActiveTab());
+    setSpellingUnderlines(true);
+    applyLanguage('es');
+    setSpellingMode('off');
+    toggleSplitView(false);
+    return { checkAfterOff, editorSpellOff, hasHighlightOff, autocorrectStillWorks, persistedOff, enMenuLabel, enDialogLabel, enCheckState, enIgnoredTitle };
+  });
+  assert.deepEqual(globalToggleRes, {
+    checkAfterOff: '',
+    editorSpellOff: false,
+    hasHighlightOff: false,
+    autocorrectStillWorks: 'también',
+    persistedOff: false,
+    enMenuLabel: 'Spelling underlines',
+    enDialogLabel: 'Show spelling underlines',
+    enCheckState: false,
+    enIgnoredTitle: 'Ignored in this note'
+  });
+
   // Exercise the callbacks passed into Electron's native context menu.
   const actions = [];
   const sender = {isDestroyed:()=>false,send:(...args)=>actions.push(args)};
   const native = spellingMenuItems(sender,{misspelledWord:'teh',dictionarySuggestions:['the']},{word:'teh',suggestion:'the',language:'en'});
-  assert.deepEqual(native.slice(0,2).map(i=>i.label), ['the','Add to my dictionary']);
-  native[0].click(); native[1].click();
-  assert.deepEqual(actions.map(([,payload])=>[payload.action,payload.word]),[['replace','teh'],['add','teh']]);
+  assert.deepEqual(native.slice(0,3).map(i=>i.label), ['the','Add to my dictionary','Ignore in this note']);
+  native[0].click(); native[1].click(); native[2].click();
+  assert.deepEqual(actions.map(([,payload])=>[payload.action,payload.word]),[['replace','teh'],['add','teh'],['ignore','teh']]);
   const dictionary = new Set();
-  const session = {availableSpellCheckerLanguages: ['es','en-US'],setSpellCheckerLanguages(){},setSpellCheckerEnabled(){},
+  let spellCheckerEnabled = null;
+  const session = {availableSpellCheckerLanguages: ['es','en-US'],setSpellCheckerLanguages(){},setSpellCheckerEnabled(val){ spellCheckerEnabled = val; },
     addWordToSpellCheckerDictionary: w => dictionary.add(w),removeWordFromSpellCheckerDictionary: w=>dictionary.delete(w)};
-  configureSpelling(session,{language:'es',mode:'suggest',words:['miverdu']});
+  configureSpelling(session,{language:'es',mode:'suggest',underlines:true,words:['miverdu']});
   assert.ok(dictionary.has('miverdu'));
+  assert.equal(spellCheckerEnabled, true);
+  configureSpelling(session,{language:'es',mode:'correct',underlines:false,words:['miverdu']});
+  assert.equal(spellCheckerEnabled, false);
   configureSpelling(session,{language:'es',mode:'off',words:[]});
   assert.equal(dictionary.size,0);
 
