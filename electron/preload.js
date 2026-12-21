@@ -19,5 +19,9 @@ contextBridge.exposeInMainWorld('simplePadDesktop', {
   getWindowState: () => ipcRenderer.invoke('window:getState'),
   onWindowStateChange: callback => {
     ipcRenderer.on('window:state', (_event, state) => callback(state));
-  }
+  },
+  initialDarkMode: process.argv.includes('--simple-pad-dark=1'),
+  initialLang: process.argv.includes('--simple-pad-lang=en') ? 'en' : 'es',
+  syncUiPrefs: prefs => ipcRenderer.send('ui:syncPrefs', prefs),
+  notifyBootReady: payload => ipcRenderer.send('app:bootReady', payload)
 });

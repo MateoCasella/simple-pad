@@ -624,7 +624,7 @@
       }
       header, nav, footer, #findReplaceBar, #splitPaneContainer,
       #tabContextMenu, #diagramContextMenu, #renameTabModal, #trashModal,
-      #tokenCalculatorPopover, #globalSearchModal, #notepadToast,
+      #tokenCalculatorPopover, #globalSearchModal, #notepadToast, #appLoadingSplash,
       .diagram-toolbar, .btn-add-col, .btn-del-col, .btn-add-row, .btn-del-row,
       .btn-copy-table, .btn-remove-table, .code-widget button {
         display: none !important;

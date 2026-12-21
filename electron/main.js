@@ -74,7 +74,40 @@ function writeNoteFile(destination, content) {
 
 let mainWindow = null;
 let windowState = null;
+let rendererBootReady = false;
 if (process.platform === 'win32') app.setAppUserModelId('com.simplepad.app');
+
+function getUiPrefsPath() {
+  return path.join(app.getPath('userData'), 'ui-prefs.json');
+}
+
+function readUiPrefsSync() {
+  try {
+    const parsed = JSON.parse(fsSync.readFileSync(getUiPrefsPath(), 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { darkMode: false, lang: 'es' };
+    }
+    return {
+      darkMode: Boolean(parsed.darkMode),
+      lang: parsed.lang === 'en' ? 'en' : 'es'
+    };
+  } catch {
+    return { darkMode: false, lang: 'es' };
+  }
+}
+
+function writeUiPrefsSync(prefs) {
+  const next = {
+    darkMode: Boolean(prefs && prefs.darkMode),
+    lang: prefs && prefs.lang === 'en' ? 'en' : 'es'
+  };
+  try {
+    const filePath = getUiPrefsPath();
+    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
+    fsSync.writeFileSync(filePath, JSON.stringify(next), 'utf8');
+  } catch { /* ignore preference write errors */ }
+  return next;
+}
 
 function createWindow() {
   windowState = createWindowStateManager({
@@ -83,6 +116,8 @@ function createWindow() {
     getPrimaryDisplay: () => screen.getPrimaryDisplay()
   });
   const initial = windowState.getInitialState();
+  const uiPrefs = readUiPrefsSync();
+  rendererBootReady = false;
   mainWindow = new BrowserWindow({
     x: initial.bounds.x,
     y: initial.bounds.y,
@@ -92,13 +127,17 @@ function createWindow() {
     minHeight: MIN_HEIGHT,
     title: 'Simple Pad',
     icon: path.join(__dirname, '..', 'assets', 'icon.png'),
-    backgroundColor: '#f4f4f5',
+    backgroundColor: uiPrefs.darkMode ? '#111114' : '#f4f4f5',
     show: !initial.isMaximized,
     autoHideMenuBar: true,
     frame: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      additionalArguments: ['--simple-pad-version=' + require('../package.json').version],
+      additionalArguments: [
+        '--simple-pad-version=' + require('../package.json').version,
+        '--simple-pad-dark=' + (uiPrefs.darkMode ? '1' : '0'),
+        '--simple-pad-lang=' + uiPrefs.lang
+      ],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -118,6 +157,7 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     rendererOpenReady = false;
+    rendererBootReady = false;
     windowState = null;
     mainWindow = null;
   });
@@ -195,8 +235,28 @@ ipcMain.on('window:toggleMaximize', () => {
   else mainWindow.maximize();
 });
 
+ipcMain.on('ui:syncPrefs', (event, prefs) => {
+  if (event.sender !== mainWindow?.webContents) return;
+  const next = writeUiPrefsSync(prefs);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(next.darkMode ? '#111114' : '#f4f4f5');
+  }
+});
+
+ipcMain.on('app:bootReady', (event, payload) => {
+  if (event.sender !== mainWindow?.webContents) return;
+  rendererBootReady = true;
+  if (payload && typeof payload === 'object') {
+    const next = writeUiPrefsSync(payload);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(next.darkMode ? '#111114' : '#f4f4f5');
+    }
+  }
+});
+
 ipcMain.handle('window:getState', () => ({
-  isMaximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized())
+  isMaximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()),
+  bootReady: rendererBootReady
 }));
 
 ipcMain.on('window:close', () => {
@@ -328,6 +388,7 @@ if (!app.requestSingleInstanceLock()) {
 
 app.on('window-all-closed', () => {
   rendererOpenReady = false;
+  rendererBootReady = false;
   mainWindow = null;
   if (process.platform !== 'darwin') app.quit();
 });

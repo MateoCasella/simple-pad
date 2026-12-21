@@ -204,8 +204,169 @@
       #printedNote { display: block !important; margin: 0; padding: 0; }
     }
   </style>
+  <script id="splashBootstrapScript">
+    (function () {
+      window.__simplePadBootStart = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      var isDark = Boolean(window.simplePadDesktop && window.simplePadDesktop.initialDarkMode);
+      var lang = (window.simplePadDesktop && window.simplePadDesktop.initialLang === 'en') ? 'en' : 'es';
+      try {
+        var raw = localStorage.getItem('notepad_pro_single_live_v12');
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            if (typeof parsed.darkMode === 'boolean') isDark = parsed.darkMode;
+            if (parsed.lang === 'en' || parsed.lang === 'es') lang = parsed.lang;
+          }
+        }
+      } catch (e) {}
+      var root = document.documentElement;
+      root.classList.toggle('dark', isDark);
+      root.lang = lang;
+      root.dataset.bootLang = lang;
+      if (window.simplePadDesktop && window.simplePadDesktop.isDesktop) {
+        root.classList.add('is-desktop');
+      }
+    })();
+  </script>
+  <style id="splashCriticalStyles">
+    #appLoadingSplash {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #f4f4f5;
+      color: #09090b;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 180ms;
+      font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+    }
+    html.dark #appLoadingSplash {
+      background-color: #111114;
+      color: #f4f4f5;
+    }
+    #appLoadingSplash,
+    #appLoadingSplash * {
+      pointer-events: none !important;
+      user-select: none !important;
+    }
+    #appLoadingSplash.is-leaving {
+      opacity: 0;
+      visibility: hidden;
+    }
+    #appLoadingSplash[hidden] {
+      display: none !important;
+    }
+    #appLoadingSplash .splash-card {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 24px 32px;
+      border-radius: 6px;
+      border: 1px solid rgba(212, 212, 216, 0.75);
+      background-color: rgba(255, 255, 255, 0.85);
+      box-shadow: 0 12px 32px rgba(9, 9, 11, 0.08);
+    }
+    html.dark #appLoadingSplash .splash-card {
+      border-color: rgba(50, 50, 58, 0.9);
+      background-color: rgba(24, 24, 28, 0.92);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    }
+    #appLoadingSplash .splash-logo {
+      width: 42px;
+      height: 42px;
+      display: block;
+    }
+    #appLoadingSplash .splash-title {
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
+    }
+    #appLoadingSplash .splash-status {
+      font-size: 11.5px;
+      color: #52525b;
+      line-height: 1.2;
+      min-height: 14px;
+    }
+    html.dark #appLoadingSplash .splash-status {
+      color: #a1a1aa;
+    }
+    #appLoadingSplash .splash-track {
+      width: 176px;
+      height: 3px;
+      border-radius: 2px;
+      overflow: hidden;
+      background-color: #e4e4e7;
+    }
+    html.dark #appLoadingSplash .splash-track {
+      background-color: #27272a;
+    }
+    #appLoadingSplash .splash-bar {
+      height: 100%;
+      width: 28%;
+      border-radius: 2px;
+      background: linear-gradient(90deg, #000080 0%, #0f766e 100%);
+      transition: width 180ms ease-out;
+    }
+    html.dark #appLoadingSplash .splash-bar {
+      background: linear-gradient(90deg, #38bdf8 0%, #2dd4bf 100%);
+    }
+    #appLoadingSplash .splash-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace;
+      font-size: 10.5px;
+      color: #71717a;
+      line-height: 1;
+    }
+    html.dark #appLoadingSplash .splash-meta {
+      color: #71717a;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #appLoadingSplash,
+      #appLoadingSplash .splash-bar {
+        transition: none !important;
+      }
+    }
+    @media print {
+      #appLoadingSplash {
+        display: none !important;
+      }
+    }
+  </style>
 </head>
 <body class="h-full bg-[#f3f3f3] dark:bg-[#18181b] text-slate-800 dark:text-slate-100 flex flex-col overflow-hidden select-none transition-colors duration-150">
+  <div id="appLoadingSplash" role="status" aria-live="polite" aria-busy="true" data-state="loading">
+    <div class="splash-card">
+      <img src="assets/icon.svg" alt="" class="splash-logo" width="42" height="42" draggable="false">
+      <div class="splash-title">Simple Pad</div>
+      <div id="appLoadingStatus" class="splash-status">Preparando notas…</div>
+      <div class="splash-track"><div id="appLoadingBar" class="splash-bar"></div></div>
+      <div class="splash-meta">
+        <span id="appLoadingPlatform">Web</span>
+        <span>·</span>
+        <span id="appLoadingVersion">v1.3.4</span>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var lang = document.documentElement.dataset.bootLang === 'en' ? 'en' : 'es';
+      var statusEl = document.getElementById('appLoadingStatus');
+      var platformEl = document.getElementById('appLoadingPlatform');
+      var versionEl = document.getElementById('appLoadingVersion');
+      if (statusEl) statusEl.textContent = lang === 'en' ? 'Preparing notes…' : 'Preparando notas…';
+      if (platformEl) platformEl.textContent = (window.simplePadDesktop && window.simplePadDesktop.isDesktop) ? 'Desktop' : 'Web';
+      if (versionEl && window.simplePadDesktop && window.simplePadDesktop.version) {
+        versionEl.textContent = 'v' + window.simplePadDesktop.version;
+      }
+    })();
+  </script>
 
   <!-- ========================================================= -->
   <!-- 1. WINDOWS 11 / NOTEPAD++ TOP TAB BAR + TRASH BIN BUTTON  -->
