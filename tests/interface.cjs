@@ -242,6 +242,62 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     snapshotClean: true
   });
 
+  // REQ-12 + REQ-13: Windows 98 theme is completely removed and menus are unified in Modern style.
+  const modernMenusRes = await run(() => {
+    const noWin98Link = document.querySelector('link[href*="win98"]') === null;
+    const noThemeToggleEls = document.querySelectorAll('.win98-only, .modern-only, #checkStyleModern, #checkStyleWin98').length === 0;
+    const themeClassesOk = document.documentElement.classList.contains('theme-modern') &&
+      !document.documentElement.classList.contains('theme-win98');
+    const globalsClean = typeof window.setUiStyle === 'undefined' && Object.hasOwn(appState, 'uiStyle') === false;
+
+    const prevLang = appState.lang;
+    setLanguage('es');
+    const fmtEs = document.getElementById('menuFormato').textContent;
+    setLanguage('en');
+    const fmtEn = document.getElementById('menuFormato').textContent;
+    setLanguage(prevLang || 'es');
+    const fmtClean =
+      !fmtEs.includes('Windows 98') && !fmtEs.includes('Clásico') && !fmtEs.includes('Estilo visual') &&
+      !fmtEn.includes('Windows 98') && !fmtEn.includes('Classic') && !fmtEn.includes('Visual style');
+
+    closeAllMenus();
+    const archivoTrigger = document.querySelector('button[onclick="toggleMenu(\'menuArchivo\')"]');
+    const edicionTrigger = document.querySelector('button[onclick="toggleMenu(\'menuEdicion\')"]');
+    toggleMenu('menuArchivo');
+    const archivoOpened = archivoTrigger.classList.contains('is-open') &&
+      archivoTrigger.getAttribute('aria-expanded') === 'true' &&
+      !document.getElementById('menuArchivo').classList.contains('hidden');
+    edicionTrigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+    const hoverSwitched = edicionTrigger.classList.contains('is-open') &&
+      !document.getElementById('menuEdicion').classList.contains('hidden') &&
+      document.getElementById('menuArchivo').classList.contains('hidden') &&
+      !archivoTrigger.classList.contains('is-open');
+    closeAllMenus();
+    const closedCleared = !edicionTrigger.classList.contains('is-open') &&
+      edicionTrigger.getAttribute('aria-expanded') === 'false';
+
+    const menuIds = ['menuTextFormats', 'menuInsertWidgets', 'tabContextMenu', 'diagramContextMenu', 'browserSpellingMenu'];
+    const stylesConsistent = menuIds.every(id => {
+      const el = document.getElementById(id);
+      if (!el) return false;
+      const cs = getComputedStyle(el);
+      return cs.fontFamily.toLowerCase().includes('saira') && cs.borderRadius === '4px';
+    });
+
+    return { noWin98Link, noThemeToggleEls, themeClassesOk, globalsClean, fmtClean, archivoOpened, hoverSwitched, closedCleared, stylesConsistent };
+  });
+  assert.deepEqual(modernMenusRes, {
+    noWin98Link: true,
+    noThemeToggleEls: true,
+    themeClassesOk: true,
+    globalsClean: true,
+    fmtClean: true,
+    archivoOpened: true,
+    hoverSwitched: true,
+    closedCleared: true,
+    stylesConsistent: true
+  });
+
   // #28 & #29: Full English translation across menus, modals, trash headers, split pane, and math widgets.
   const i18nEnRes = await run(() => {
     createNewTab();

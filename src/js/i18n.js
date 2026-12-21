@@ -52,9 +52,6 @@
         'Convertir selección a minúsculas': 'Convert selection to lowercase',
         'Convertir a MAYÚSCULAS': 'Convert to UPPERCASE',
         'Convertir a minúsculas': 'Convert to lowercase',
-        'Estilo visual': 'Visual style',
-        'Moderno': 'Modern',
-        'Clásico (Windows 98)': 'Classic (Windows 98)',
         'Idioma': 'Language',
 
         // Menu Ver

@@ -7,10 +7,8 @@ A lightweight, 100% offline technical notepad (`v1.3.4`). It combines the speed 
 
 ## Key Features
 
-- **Two switchable visual themes** (`Format → Visual style`):
-  - **Modern**: sharp, productivity-focused design using **Saira** and **Share Tech Mono** fonts, with frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
-  - **Classic (Windows 98)**: retro interface with 3D bevels, classic blue title bar, and traditional monospace typography.
-  - Both themes include **Dark Mode** (`Alt+T`).
+- **Sharp Modern Interface & Dark Mode**:
+  - Productivity-focused design using **Saira** and **Share Tech Mono** fonts, unified menus and dialogs, **Dark Mode** (`Alt+T`), frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
 - **Quick inline commands (`/`) and mentions (`@`)**:
   - Full-line formatting (`/grande`, `/mediano`, `/chico`, `/titulo`, `/subtitulo`, `/texto`, `/negrita`, `/cursiva`, `/subrayado`, `/tachado`, `/resaltado`, plus English aliases `/large`, `/medium`, `/small`, `/title`, `/subtitle`, `/text`, `/bold`, `/italic`, `/underline`, `/strike`, `/highlight`).
   - Interactive components (`/tabla` / `/table`, `/diagrama` / `/diagram`, `/matematica` / `/math`, `/fisica` / `/physics`, `/quimica` / `/chemistry`, `/js`, `/py`, `/c`, `/sql`, `/html`, `/json`) and date/time (`/hoy` / `/today`, `/hora` / `/time`, `/fecha` / `/date`).
@@ -73,7 +71,8 @@ simple-pad/
 ├── electron/
 │   ├── main.js
 │   ├── preload.js
-│   └── spelling.js
+│   ├── spelling.js
+│   └── window-state.js
 ├── scripts/
 │   ├── build-windows.cjs
 │   └── windows-installer/
@@ -82,7 +81,6 @@ simple-pad/
 │   │   ├── base.css
 │   │   ├── tailwind.css
 │   │   ├── theme-modern.css
-│   │   ├── theme-win98.css
 │   │   └── versions.css
 │   └── js/
 │       ├── state.js

@@ -70,7 +70,6 @@ module.exports = async function testSession({ run, reload, key }) {
     toggleStatusBar();
     toggleWordAutocomplete();
     setSpellingMode('off');
-    setUiStyle('win98');
     applyLanguage('en');
     const control = document.getElementById('tokenCalcProfile');
     control.value = 'anthropic';
@@ -79,8 +78,16 @@ module.exports = async function testSession({ run, reload, key }) {
   await reload();
   assert.deepEqual(await run(() => [appState.showStatusBar, appState.splitView, appState.splitTabId,
     document.getElementById('splitSheetEditor').textContent, document.getElementById('tokenCalcProfile').value,
-    appState.wordAutocomplete, appState.autocorrect, appState.uiStyle, document.documentElement.lang]),
-    [false, true, secondId, 'Revisión derecha', 'anthropic', false, false, 'win98', 'en']);
+    appState.wordAutocomplete, appState.autocorrect, document.documentElement.lang]),
+    [false, true, secondId, 'Revisión derecha', 'anthropic', false, false, 'en']);
+  assert.deepEqual(await run(() => {
+    const ok = applySessionSnapshot({ ...getSessionSnapshot(), uiStyle: 'win98' });
+    applyTheme();
+    return [ok, document.documentElement.classList.contains('theme-modern'),
+      document.documentElement.classList.contains('theme-win98'),
+      Object.hasOwn(getSessionSnapshot(), 'uiStyle'),
+      Object.hasOwn(appState, 'uiStyle')];
+  }), [true, true, false, false, false], 'Snapshots antiguos con uiStyle: win98 siguen cargando en modo Moderno');
 
   await run((source, target) => {
     switchTab(source);

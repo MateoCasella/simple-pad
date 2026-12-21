@@ -142,7 +142,14 @@
 
     function closeAllWidgetDropdowns(exceptEl) {
       document.querySelectorAll('.widget-dropdown-menu, .math-dropdown-menu').forEach(m => {
-        if (m !== exceptEl) m.classList.add('hidden');
+        if (m !== exceptEl) {
+          m.classList.add('hidden');
+          const btn = m.closest('.widget-dropdown-wrap')?.querySelector('.widget-dropdown-btn');
+          if (btn) {
+            btn.classList.remove('is-open');
+            btn.setAttribute('aria-expanded', 'false');
+          }
+        }
       });
     }
     const closeAllMathDropdowns = closeAllWidgetDropdowns;
@@ -155,8 +162,12 @@
       if (!menu) return;
       const willOpen = menu.classList.contains('hidden');
       closeAllWidgetDropdowns(menu);
-      if (willOpen) menu.classList.remove('hidden');
-      else menu.classList.add('hidden');
+      menu.classList.toggle('hidden', !willOpen);
+      const triggerBtn = button || menu.closest('.widget-dropdown-wrap')?.querySelector('.widget-dropdown-btn');
+      if (triggerBtn) {
+        triggerBtn.classList.toggle('is-open', willOpen);
+        triggerBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      }
     }
     const toggleMathDropdown = toggleWidgetDropdown;
 

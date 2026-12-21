@@ -2122,6 +2122,16 @@
     // ==========================================
     // MENU BAR OPERATIONS
     // ==========================================
+    function syncMenuTriggerStates() {
+      document.querySelectorAll('nav .dropdown-panel[id]').forEach(panel => {
+        const trigger = panel.parentElement?.querySelector('.menu-trigger');
+        if (!trigger) return;
+        const isOpen = !panel.classList.contains('hidden');
+        trigger.classList.toggle('is-open', isOpen);
+        trigger.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+      });
+    }
+
     function toggleMenu(menuId) {
       document.querySelectorAll('nav .dropdown-panel[id]').forEach(el => {
         if (el.id === menuId) {
@@ -2130,12 +2140,14 @@
           el.classList.add('hidden');
         }
       });
+      syncMenuTriggerStates();
     }
 
     function closeAllMenus() {
       closeAllWidgetDropdowns();
       closeScienceAutocomplete();
       document.querySelectorAll('nav .dropdown-panel[id]').forEach(el => el.classList.add('hidden'));
+      syncMenuTriggerStates();
       closeTabContextMenu();
     }
 

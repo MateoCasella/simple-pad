@@ -5,41 +5,41 @@
   width: min(680px, 92vw);
   max-height: 88vh;
   overflow-y: auto;
-  border: 1px solid #acb2bb;
-  border-radius: 8px;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
   padding: 18px;
-  background: #f7f8fa;
-  color: #182232;
-  font: 13px/1.45 system-ui, sans-serif;
-  box-shadow: 0 12px 42px #15233838;
+  background: #ffffff;
+  color: #09090b;
+  font: 13px/1.45 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
 }
-#noteVersionsDialog::backdrop { background: #0b11245c; }
-#noteVersionsDialog h2 { font-size: 18px; font-weight: 650; }
-#versionNoteName { margin: 2px 0 13px; overflow-wrap: anywhere; }
+#noteVersionsDialog::backdrop { background: rgba(9, 9, 11, 0.48); }
+#noteVersionsDialog h2 { font-size: 16px; font-weight: 650; }
+#versionNoteName { margin: 2px 0 13px; overflow-wrap: anywhere; font-family: 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace; font-size: 12px; color: #52525b; }
 .version-columns { display: grid; grid-template-columns: minmax(170px, 2fr) minmax(0, 3fr); gap: 12px; }
 #versionChoices, #versionPreview {
   color: inherit;
-  background: #fff;
+  background: #f8f8f9;
   width: 100%;
   height: 184px;
   margin: 4px 0 0;
   padding: 6px;
-  border: 1px solid #b7bdc7;
-  border-radius: 4px;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
 }
-#versionChoices option { padding: 4px 2px; }
-#versionPreview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; font: 12px/1.55 Consolas, monospace; user-select: text; }
+#versionChoices option { padding: 4px 4px; border-radius: 2px; }
+#versionPreview { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; font: 12px/1.55 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace; user-select: text; }
 #versionMessage:not(:empty) { margin-top: 10px; }
-#versionPolicy { margin: 12px 0; color: #465365; font-size: 12px; }
+#versionPolicy { margin: 12px 0; color: #52525b; font-size: 12px; }
 .version-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.version-actions button { padding: 4px 10px; border: 1px solid #acb2bb; border-radius: 4px; background: #fff; color: inherit; }
-.version-actions button:disabled { opacity: .5; }
-.version-actions button:not(:disabled):hover { background: #e3eaf4; }
-.dark #noteVersionsDialog { background: #23262c; color: #f2f4f7; }
-.dark #versionChoices, .dark #versionPreview, .dark .version-actions button { background: #191c21; border-color: #616975; }
-.dark #versionPolicy { color: #c4cbd5; }
-.dark .version-actions button:not(:disabled):hover { background: #343d4a; }
-.theme-win98 #noteVersionsDialog, .theme-win98 #versionChoices, .theme-win98 #versionPreview, .theme-win98 .version-actions button { border-radius: 0; }
+.version-actions button { padding: 5px 11px; border: 1px solid #d4d4d8; border-radius: 3px; background: #f4f4f5; color: #18181b; font-size: 12px; cursor: pointer; }
+.version-actions button:disabled { opacity: .45; cursor: default; }
+.version-actions button:not(:disabled):hover { background: #e4e4e7; }
+.dark #noteVersionsDialog { background: #18181c; color: #f4f4f5; border-color: #32323a; box-shadow: 0 16px 42px rgba(0, 0, 0, 0.52); }
+.dark #versionNoteName { color: #a1a1aa; }
+.dark #versionChoices, .dark #versionPreview, .dark .version-actions button { background: #121216; border-color: #32323a; color: #f4f4f5; }
+.dark #versionPolicy { color: #a1a1aa; }
+.dark .version-actions button:not(:disabled):hover { background: #27272f; }
 @media (max-width: 480px) {
   .version-columns { grid-template-columns: 1fr; }
   #versionChoices { height: 85px; }
