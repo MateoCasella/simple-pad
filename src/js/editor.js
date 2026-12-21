@@ -747,7 +747,6 @@
         saveTabsToStorage();
       }
       scheduleHistorySnapshot(tab.id, immediate === true);
-      scheduleLineNumbersUpdate();
       if (immediate === true) {
         if (cursorMetricsTimer) {
           clearTimeout(cursorMetricsTimer);
@@ -1244,159 +1243,6 @@
           sel.addRange(r);
           handleLiveSheetInput();
         }
-      }
-    }
-
-    let gutterRafId = null;
-    function scheduleLineNumbersUpdate() {
-      if (gutterRafId) cancelAnimationFrame(gutterRafId);
-      gutterRafId = requestAnimationFrame(() => {
-        gutterRafId = null;
-        updateLineNumbersGutter();
-      });
-    }
-
-    function measureSearchLineRect(line, editor) {
-      if (!line || !Array.isArray(line.segments)) return null;
-      for (let s = 0; s < line.segments.length; s++) {
-        const seg = line.segments[s];
-        if (!seg || !seg.node || !editor.contains(seg.node)) continue;
-        if (seg.node.nodeType === 3) {
-          const widget = seg.widget || seg.node.parentElement?.closest('.math-widget');
-          if (widget) {
-            const preview = widget.querySelector('.math-preview-layer');
-            const layer = widget.querySelector('.math-search-layer');
-            if (layer && layer.offsetParent) {
-              const len = seg.node.length;
-              if (seg.offset < len) {
-                const r = document.createRange();
-                r.setStart(seg.node, seg.offset);
-                r.setEnd(seg.node, Math.min(len, seg.offset + 1));
-                const rr = r.getClientRects()[0] || r.getBoundingClientRect();
-                if (rr && rr.height > 0) return rr;
-              }
-            }
-            const pr = (preview && preview.offsetParent ? preview : widget).getBoundingClientRect();
-            if (pr && pr.height > 0) return pr;
-          }
-          const len = seg.node.length;
-          if (seg.offset < len) {
-            const r = document.createRange();
-            r.setStart(seg.node, seg.offset);
-            r.setEnd(seg.node, Math.min(len, seg.offset + 1));
-            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
-            if (rr && rr.height > 0) return rr;
-          }
-          if (len > 0) {
-            const r = document.createRange();
-            r.setStart(seg.node, Math.min(seg.offset, len));
-            r.collapse(true);
-            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
-            if (rr && rr.height > 0) return rr;
-          }
-          const pe = seg.node.parentElement;
-          if (pe && pe !== editor) {
-            const pr = pe.getBoundingClientRect();
-            if (pr && pr.height > 0) return pr;
-          }
-        } else if (seg.node.nodeType === 1) {
-          const child = seg.node.childNodes[seg.offset];
-          if (child && child.nodeType === 1) {
-            const cr = child.getClientRects()[0] || child.getBoundingClientRect();
-            if (cr && cr.height > 0) return cr;
-          }
-          try {
-            const r = document.createRange();
-            r.setStart(seg.node, Math.min(seg.offset, seg.node.childNodes.length));
-            r.collapse(true);
-            const rr = r.getClientRects()[0] || r.getBoundingClientRect();
-            if (rr && rr.height > 0) return rr;
-          } catch (e) {}
-          if (seg.node !== editor) {
-            const pr = seg.node.getBoundingClientRect();
-            if (pr && pr.height > 0) return pr;
-          }
-        }
-      }
-      return null;
-    }
-
-    function updateLineNumbersGutter() {
-      const gutter = document.getElementById('lineNumbersGutter');
-      const editor = document.getElementById('liveSheetEditor');
-      const wrap = document.getElementById('sheetScrollWrapper');
-      if (!gutter || !editor || !wrap) return;
-      if (!appState.showLineNumbers || gutter.classList.contains('hidden')) return;
-
-      const cs = getComputedStyle(editor);
-      const padTop = parseFloat(cs.paddingTop) || 12;
-      const fontSize = parseFloat(cs.fontSize) || 17;
-      let rowH = parseFloat(cs.lineHeight);
-      if (!Number.isFinite(rowH) || rowH < fontSize) {
-        rowH = Math.round(fontSize * 1.55);
-      }
-
-      const lines = (typeof collectSearchLines === 'function')
-        ? collectSearchLines(editor)
-        : [{ text: '', segments: [] }];
-      const totalLines = Math.max(1, lines.length);
-      const digits = String(totalLines).length;
-      const gutterWidthPx = digits >= 3 ? Math.max(38, digits * 9 + 14) : 0;
-      if (gutterWidthPx) {
-        gutter.style.setProperty('width', `${gutterWidthPx}px`, 'important');
-        gutter.style.setProperty('min-width', `${gutterWidthPx}px`, 'important');
-      } else {
-        gutter.style.removeProperty('width');
-        gutter.style.removeProperty('min-width');
-      }
-
-      const editorTop = editor.getBoundingClientRect().top;
-      const placed = [];
-      let itemsHtml = '';
-      let maxItemBottom = padTop + rowH;
-
-      for (let i = 0; i < totalLines; i++) {
-        const line = lines[i];
-        const rect = measureSearchLineRect(line, editor);
-        let topPx;
-        let itemH;
-        if (rect && rect.height > 0) {
-          topPx = Math.round(rect.top - editorTop);
-          itemH = Math.max(Math.round(rowH * 0.7), Math.round(rect.height));
-        } else if (i === 0) {
-          topPx = Math.round(padTop);
-          itemH = Math.round(rowH);
-        } else {
-          continue;
-        }
-        const overlapsRow = placed.some(p => Math.abs(topPx - p.top) < Math.max(6, Math.round(Math.min(p.h, itemH) * 0.55)));
-        if (overlapsRow) continue;
-        placed.push({ top: topPx, h: itemH });
-        maxItemBottom = Math.max(maxItemBottom, topPx + itemH);
-        itemsHtml += `<div class="gutter-num-item" data-line="${i + 1}" style="top:${topPx}px;height:${itemH}px;line-height:${itemH}px;">${i + 1}</div>`;
-      }
-
-      if (!placed.length) {
-        const fallbackTop = Math.round(padTop);
-        const fallbackH = Math.round(rowH);
-        itemsHtml = `<div class="gutter-num-item" data-line="1" style="top:${fallbackTop}px;height:${fallbackH}px;line-height:${fallbackH}px;">1</div>`;
-        maxItemBottom = fallbackTop + fallbackH;
-      }
-
-      const trackHeight = Math.max(editor.scrollHeight, Math.ceil(maxItemBottom + 24));
-      const sig = `${gutterWidthPx}|${trackHeight}|${itemsHtml}`;
-      if (gutter._lastSig !== sig) {
-        gutter._lastSig = sig;
-        gutter.innerHTML = `<div style="position:relative;height:${trackHeight}px;width:100%;">${itemsHtml}</div>`;
-      }
-      gutter.scrollTop = wrap.scrollTop;
-    }
-
-    function syncGutterScroll() {
-      const wrap = document.getElementById('sheetScrollWrapper');
-      const gutter = document.getElementById('lineNumbersGutter');
-      if (wrap && gutter) {
-        gutter.scrollTop = wrap.scrollTop;
       }
     }
 
@@ -2242,7 +2088,6 @@
       const tab = getActiveTab();
       const editor = getActiveEditor();
       if (editor && tab) renderSheetContent(editor, tab);
-      updateLineNumbersGutter();
       updateCursorMetrics();
       applyVisualPreferences();
       if (!document.getElementById('findReplaceBar').classList.contains('hidden')) runFindPreview();
@@ -2250,7 +2095,6 @@
 
     function applyVisualPreferences() {
       const editors = document.querySelectorAll('#liveSheetEditor, #splitSheetEditor');
-      const gutter = document.getElementById('lineNumbersGutter');
       const statusBar = document.getElementById('classicStatusBar');
 
       const computedPx = Math.round(17 * (appState.zoomPercent / 100));
@@ -2261,19 +2105,11 @@
       const checkAc = document.getElementById('menuCheckAutocomplete');
       if (checkAc) checkAc.textContent = appState.wordAutocomplete ? '✓' : '';
       refreshSpellingPreferences();
-      if (gutter) {
-        gutter.style.fontSize = `${computedPx}px`;
-        gutter.classList.toggle('hidden', !appState.showLineNumbers);
-        if (appState.showLineNumbers && typeof updateLineNumbersGutter === 'function') {
-          updateLineNumbersGutter();
-        }
-      }
       if (statusBar) {
         statusBar.classList.toggle('hidden', !appState.showStatusBar);
       }
 
       document.getElementById('menuCheckWrap').textContent = appState.wordWrap ? '✓' : '';
-      document.getElementById('menuCheckLines').textContent = appState.showLineNumbers ? '✓' : '';
       document.getElementById('menuCheckStatus').textContent = appState.showStatusBar ? '✓' : '';
       document.getElementById('menuCheckDarkMode').textContent = appState.darkMode ? '✓' : '';
 
@@ -2490,12 +2326,6 @@
 
     function resetZoom() {
       appState.zoomPercent = 100;
-      saveTabsToStorage();
-      applyVisualPreferences();
-    }
-
-    function toggleLineNumbers() {
-      appState.showLineNumbers = !appState.showLineNumbers;
       saveTabsToStorage();
       applyVisualPreferences();
     }

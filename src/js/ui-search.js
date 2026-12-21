@@ -991,12 +991,6 @@
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
       syncDesktopWindowControls(false);
       renderAll();
-      if (window.ResizeObserver) {
-        const edForObs = document.getElementById('liveSheetEditor');
-        if (edForObs) {
-          new ResizeObserver(() => scheduleLineNumbersUpdate()).observe(edForObs);
-        }
-      }
       if (window.simplePadDesktop?.onWindowStateChange) {
         window.simplePadDesktop.onWindowStateChange(state => {
           syncDesktopWindowControls(Boolean(state && state.isMaximized));

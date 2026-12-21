@@ -85,7 +85,6 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       spellingMode: 'correct',
       personalDictionary: [],
       showSpellingUnderlines: true,
-      showLineNumbers: true,
       showStatusBar: true,
       darkMode: false,
       uiStyle: 'modern',
@@ -172,7 +171,6 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       renderSheetContent(editor, tab);
       tab.html = editor.innerHTML;
       saveTabsToStorage();
-      updateLineNumbersGutter();
       updateCursorMetrics();
       const history = getTabHistory(tab.id);
       history.undo[history.undo.length - 1] = editor.innerHTML;
@@ -236,7 +234,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         spellingMode: appState.spellingMode, personalDictionary: appState.personalDictionary,
         showSpellingUnderlines: appState.showSpellingUnderlines !== false,
         uiStyle: appState.uiStyle, lang: appState.lang,
-        showLineNumbers: appState.showLineNumbers, showStatusBar: appState.showStatusBar,
+        showStatusBar: appState.showStatusBar,
         darkMode: appState.darkMode, splitView: appState.splitView,
         splitTabId: appState.splitTabId, tokenProfile: document.getElementById('tokenCalcProfile').value
       };
@@ -271,7 +269,6 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       appState.showSpellingUnderlines = snapshot.showSpellingUnderlines !== false;
       appState.uiStyle = snapshot.uiStyle === 'win98' ? 'win98' : 'modern';
       appState.lang = snapshot.lang === 'en' ? 'en' : 'es';
-      appState.showLineNumbers = snapshot.showLineNumbers !== false;
       appState.showStatusBar = snapshot.showStatusBar !== false;
       appState.darkMode = snapshot.darkMode === true;
       document.getElementById('tokenCalcProfile').value = Object.hasOwn(AI_TOKEN_PROFILES, snapshot.tokenProfile)

@@ -170,32 +170,77 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   });
   assert.equal(splitUnderlineOk, true);
 
-  // #19: Gutter aligns with wrapped/heading lines and expands for >=100 lines.
-  const gutterMetrics = await run(() => {
+  // REQ-10: Lateral line-number gutter and menu toggle are completely removed.
+  const noGutterRes = await run(() => {
+    const domRemoved =
+      document.getElementById('lineNumbersGutter') === null &&
+      document.querySelectorAll('.gutter-num-item').length === 0 &&
+      document.getElementById('menuCheckLines') === null;
+    const globalsRemoved =
+      typeof window.toggleLineNumbers === 'undefined' &&
+      typeof window.updateLineNumbersGutter === 'undefined' &&
+      typeof window.scheduleLineNumbersUpdate === 'undefined' &&
+      typeof window.syncGutterScroll === 'undefined' &&
+      Object.hasOwn(appState, 'showLineNumbers') === false;
+
+    const prevLang = appState.lang;
+    setLanguage('es');
+    const menuVerEs = document.getElementById('menuVer').textContent;
+    setLanguage('en');
+    const menuVerEn = document.getElementById('menuVer').textContent;
+    setLanguage(prevLang || 'es');
+    const menuClean =
+      !menuVerEs.includes('Numeración de líneas') &&
+      !menuVerEs.includes('Line numbers') &&
+      !menuVerEn.includes('Numeración de líneas') &&
+      !menuVerEn.includes('Line numbers');
+
+    const wrapper = document.getElementById('sheetScrollWrapper');
+    const mainEl = document.querySelector('main');
+    const noOnScrollAttr = wrapper.getAttribute('onscroll') === null;
+    const flushLeft = Math.abs(wrapper.getBoundingClientRect().left - mainEl.getBoundingClientRect().left) <= 2;
+
+    const prevSnap = getSessionSnapshot();
     const prevWrap = appState.wordWrap;
-    appState.wordWrap = true;
-    appState.showLineNumbers = true;
-    applyVisualPreferences();
     createNewTab();
     const ed = getActiveEditor();
-    ed.innerHTML = '<div style="width:120px;line-height:24px;">uno dos tres cuatro cinco seis siete ocho nueve diez</div><div>Final</div>';
-    ed.style.fontSize = '17px';
-    updateLineNumbersGutter();
-    const items = [...document.querySelectorAll('#lineNumbersGutter .gutter-num-item')];
-    const line1Top = parseFloat(items[0]?.style.top || '0');
-    const line2Top = parseFloat(items[1]?.style.top || '0');
-    const wrappedGapOk = items.length === 2 && (line2Top - line1Top) > 40;
-
-    ed.innerHTML = Array.from({ length: 105 }, (_, idx) => `<div>L${idx + 1}</div>`).join('');
-    updateLineNumbersGutter();
-    const width105 = document.getElementById('lineNumbersGutter').getBoundingClientRect().width;
-    appState.showLineNumbers = false;
+    ed.innerHTML = '<div>Primera línea</div><div>Segunda línea</div>';
+    handleLiveSheetInput(true);
+    const statusText = document.getElementById('statusCursorPos').textContent;
+    undoEdit();
+    redoEdit();
+    changeZoom(10);
+    resetZoom();
+    toggleWordWrap();
+    toggleWordWrap();
+    const legacyLoaded = applySessionSnapshot({ ...prevSnap, showLineNumbers: true });
+    renderAll();
+    const snapAfterLegacy = getSessionSnapshot();
     appState.wordWrap = prevWrap;
     applyVisualPreferences();
-    return { wrappedGapOk, width105 };
+
+    return {
+      domRemoved,
+      globalsRemoved,
+      menuClean,
+      noOnScrollAttr,
+      flushLeft,
+      hasStatusLineCol: Boolean(statusText && statusText.trim().length > 0),
+      legacyLoaded,
+      snapshotClean: Object.hasOwn(snapAfterLegacy, 'showLineNumbers') === false &&
+        Object.hasOwn(appState, 'showLineNumbers') === false
+    };
   });
-  assert.equal(gutterMetrics.wrappedGapOk, true);
-  assert.ok(gutterMetrics.width105 >= 38, 'Gutter must auto-widen for >=100 lines');
+  assert.deepEqual(noGutterRes, {
+    domRemoved: true,
+    globalsRemoved: true,
+    menuClean: true,
+    noOnScrollAttr: true,
+    flushLeft: true,
+    hasStatusLineCol: true,
+    legacyLoaded: true,
+    snapshotClean: true
+  });
 
   // #28 & #29: Full English translation across menus, modals, trash headers, split pane, and math widgets.
   const i18nEnRes = await run(() => {

@@ -61,7 +61,6 @@
         'Acercar zoom': 'Zoom in',
         'Alejar zoom': 'Zoom out',
         'Restablecer zoom (100%)': 'Reset zoom (100%)',
-        'Números de línea': 'Line numbers',
         'Barra de estado': 'Status bar',
         'Vista dividida': 'Split view',
         'Modo oscuro': 'Dark mode',
@@ -127,7 +126,6 @@
         'Acercar zoom (+10%)': 'Zoom in (+10%)',
         'Alejar zoom (-10%)': 'Zoom out (-10%)',
         'Restaurar zoom predeterminado': 'Reset default zoom',
-        'Numeración de líneas': 'Line numbers',
         'Barra de estado inferior': 'Bottom status bar',
         '/ y @': '/ & @',
 
