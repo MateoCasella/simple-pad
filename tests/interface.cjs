@@ -298,6 +298,75 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     stylesConsistent: true
   });
 
+  // REQ-11: Loading splash screen works in both Web and Electron with zero pointer blocking.
+  const splashRes = await run(async (expectedVersion) => {
+    const splash = document.getElementById('appLoadingSplash');
+    const bar = document.getElementById('appLoadingBar');
+    const status = document.getElementById('appLoadingStatus');
+    const platform = document.getElementById('appLoadingPlatform');
+    const ver = document.getElementById('appLoadingVersion');
+    if (!splash || !bar || !status || !platform || !ver) {
+      return { elementsPresent: false };
+    }
+    const deadline = Date.now() + 1500;
+    while (!splash.hidden && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, 25));
+    }
+    const autoDismissed = splash.hidden === true &&
+      splash.dataset.state === 'hidden' &&
+      splash.dataset.booted === 'true' &&
+      getComputedStyle(splash).display === 'none';
+    const pointerNoneInitially = getComputedStyle(splash).pointerEvents === 'none';
+    const versionMatches = ver.textContent === 'v' + expectedVersion;
+
+    const prevDark = appState.darkMode;
+    const prevLang = appState.lang;
+    setLanguage('es');
+    appState.darkMode = false;
+    applyTheme();
+    showLoadingSplash({ progress: 42 });
+    const lightVisible = splash.hidden === false &&
+      splash.dataset.state === 'loading' &&
+      getComputedStyle(splash).pointerEvents === 'none' &&
+      getComputedStyle(splash).backgroundColor === 'rgb(244, 244, 245)' &&
+      status.textContent.includes('Preparando');
+
+    setLanguage('en');
+    appState.darkMode = true;
+    applyTheme();
+    showLoadingSplash({ progress: 72 });
+    const darkEnVisible = splash.hidden === false &&
+      splash.dataset.state === 'loading' &&
+      getComputedStyle(splash).backgroundColor === 'rgb(17, 17, 20)' &&
+      status.textContent.includes('Preparing') &&
+      bar.style.width === '72%';
+
+    dismissLoadingSplash({ immediate: true });
+    const immediateHidden = splash.hidden === true && splash.dataset.state === 'hidden';
+    appState.darkMode = prevDark;
+    applyTheme();
+    setLanguage(prevLang || 'es');
+
+    return {
+      elementsPresent: true,
+      autoDismissed,
+      pointerNoneInitially,
+      versionMatches,
+      lightVisible,
+      darkEnVisible,
+      immediateHidden
+    };
+  }, version);
+  assert.deepEqual(splashRes, {
+    elementsPresent: true,
+    autoDismissed: true,
+    pointerNoneInitially: true,
+    versionMatches: true,
+    lightVisible: true,
+    darkEnVisible: true,
+    immediateHidden: true
+  });
+
   // #28 & #29: Full English translation across menus, modals, trash headers, split pane, and math widgets.
   const i18nEnRes = await run(() => {
     createNewTab();

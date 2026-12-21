@@ -68,6 +68,14 @@ async function runPhase(win) {
     assertCentered(win.getBounds(), wa, 'session1 initial centered');
     const initialAria = await evalPage(() => document.getElementById('desktopMaximizeBtn')?.getAttribute('aria-label'));
     assert.equal(initialAria, 'Maximize', 'session1 button should initially say Maximize');
+    const desktopBoot = await evalPage(async () => {
+      const wsState = await window.simplePadDesktop.getWindowState();
+      return {
+        platform: document.getElementById('appLoadingPlatform')?.textContent,
+        bootReady: Boolean(wsState && wsState.bootReady)
+      };
+    });
+    assert.deepEqual(desktopBoot, { platform: 'Desktop', bootReady: true }, 'Desktop splash badge and bootReady IPC');
 
     await evalPage(() => document.getElementById('desktopMaximizeBtn').click());
     await waitFor(() => win.isMaximized(), 'session1 click did not maximize');

@@ -8,7 +8,7 @@ A lightweight, 100% offline technical notepad (`v1.3.4`). It combines the speed 
 ## Key Features
 
 - **Sharp Modern Interface & Dark Mode**:
-  - Productivity-focused design using **Saira** and **Share Tech Mono** fonts, unified menus and dialogs, **Dark Mode** (`Alt+T`), frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
+  - Productivity-focused design using **Saira** and **Share Tech Mono** fonts, unified menus and dialogs, **Dark Mode** (`Alt+T`), instant zero-flash loading splash screen on both Web and Windows Desktop, frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
 - **Quick inline commands (`/`) and mentions (`@`)**:
   - Full-line formatting (`/grande`, `/mediano`, `/chico`, `/titulo`, `/subtitulo`, `/texto`, `/negrita`, `/cursiva`, `/subrayado`, `/tachado`, `/resaltado`, plus English aliases `/large`, `/medium`, `/small`, `/title`, `/subtitle`, `/text`, `/bold`, `/italic`, `/underline`, `/strike`, `/highlight`).
   - Interactive components (`/tabla` / `/table`, `/diagrama` / `/diagram`, `/matematica` / `/math`, `/fisica` / `/physics`, `/quimica` / `/chemistry`, `/js`, `/py`, `/c`, `/sql`, `/html`, `/json`) and date/time (`/hoy` / `/today`, `/hora` / `/time`, `/fecha` / `/date`).

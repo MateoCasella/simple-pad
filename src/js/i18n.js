@@ -291,6 +291,7 @@
         mountAllMathWidgetsInEditor(document.getElementById('splitSheetEditor'));
       }
       if (typeof renderTrashList === 'function') renderTrashList();
+      window.simplePadDesktop?.syncUiPrefs?.({ darkMode: Boolean(appState.darkMode), lang });
 
       saveTabsToStorage();
       if (!silent) {

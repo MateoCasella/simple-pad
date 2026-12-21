@@ -643,6 +643,7 @@
 
       const checkDark = document.getElementById('menuCheckDarkMode');
       if (checkDark) checkDark.textContent = appState.darkMode ? '✓' : '';
+      window.simplePadDesktop?.syncUiPrefs?.({ darkMode: Boolean(appState.darkMode), lang: appState.lang || 'es' });
     }
 
     function syncDesktopTitleBarOverlay() {
@@ -943,10 +944,99 @@
         : '<svg class="w-2.5 h-2.5" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="8" height="8"></rect></svg>';
     }
 
+    let splashHideTimer = null;
+    let splashDelayTimer = null;
+
+    function clearSplashTimers() {
+      if (splashHideTimer !== null) {
+        clearTimeout(splashHideTimer);
+        splashHideTimer = null;
+      }
+      if (splashDelayTimer !== null) {
+        clearTimeout(splashDelayTimer);
+        splashDelayTimer = null;
+      }
+    }
+
+    function updateLoadingSplash({ progress, status } = {}) {
+      const bar = document.getElementById('appLoadingBar');
+      const statusEl = document.getElementById('appLoadingStatus');
+      if (bar && Number.isFinite(progress)) {
+        const clamped = Math.max(0, Math.min(100, progress));
+        bar.style.width = clamped + '%';
+      }
+      if (statusEl && typeof status === 'string') {
+        statusEl.textContent = status;
+      }
+    }
+
+    function showLoadingSplash({ progress = 28, status } = {}) {
+      clearSplashTimers();
+      const splash = document.getElementById('appLoadingSplash');
+      if (!splash) return;
+      splash.hidden = false;
+      splash.removeAttribute('aria-hidden');
+      splash.setAttribute('aria-busy', 'true');
+      splash.classList.remove('is-leaving');
+      splash.dataset.state = 'loading';
+      const defaultStatus = (typeof appState === 'object' && appState.lang === 'en')
+        ? 'Preparing notes…'
+        : 'Preparando notas…';
+      updateLoadingSplash({ progress, status: status || defaultStatus });
+    }
+
+    function dismissLoadingSplash({ immediate = false } = {}) {
+      clearSplashTimers();
+      const splash = document.getElementById('appLoadingSplash');
+      if (!splash) return;
+      const readyLabel = (typeof t === 'function') ? t('Listo', 'Ready') : 'Listo';
+      updateLoadingSplash({ progress: 100, status: readyLabel });
+      splash.dataset.booted = 'true';
+
+      const finishHide = () => {
+        splashHideTimer = null;
+        splash.hidden = true;
+        splash.setAttribute('aria-hidden', 'true');
+        splash.setAttribute('aria-busy', 'false');
+        splash.dataset.state = 'hidden';
+      };
+
+      const startLeave = () => {
+        splashDelayTimer = null;
+        splash.classList.add('is-leaving');
+        splash.dataset.state = 'leaving';
+        splash.setAttribute('aria-busy', 'false');
+        if (immediate) {
+          finishHide();
+        } else {
+          splashHideTimer = setTimeout(finishHide, 185);
+        }
+      };
+
+      const reducedMotion = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (immediate || reducedMotion) {
+        startLeave();
+        return;
+      }
+      const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+      const started = Number.isFinite(window.__simplePadBootStart) ? window.__simplePadBootStart : now;
+      const remaining = Math.max(0, 240 - (now - started));
+      if (remaining === 0) startLeave();
+      else splashDelayTimer = setTimeout(startLeave, remaining);
+    }
+
     function bootSimplePad() {
+      const resolvedVersion = window.simplePadDesktop?.version ||
+        document.getElementById('appVersion')?.textContent ||
+        '1.3.4';
       if (window.simplePadDesktop?.version) {
         document.getElementById('appVersion').textContent = window.simplePadDesktop.version;
       }
+      const splashVersionEl = document.getElementById('appLoadingVersion');
+      if (splashVersionEl) splashVersionEl.textContent = 'v' + resolvedVersion;
+      const splashPlatformEl = document.getElementById('appLoadingPlatform');
+      if (splashPlatformEl) splashPlatformEl.textContent = window.simplePadDesktop?.isDesktop ? 'Desktop' : 'Web';
+      updateLoadingSplash({ progress: 68 });
       loadSavedTabs();
       applyTheme();
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
@@ -983,6 +1073,11 @@
           processOpenedFileContent(file.fileName, file.content, file.filePath);
         });
       }
+      window.simplePadDesktop?.notifyBootReady?.({
+        darkMode: Boolean(appState.darkMode),
+        lang: appState.lang || 'es'
+      });
+      dismissLoadingSplash();
     }
 
     if (document.readyState === 'loading') {
