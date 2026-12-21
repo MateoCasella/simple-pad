@@ -396,9 +396,6 @@
             <span>Restaurar zoom predeterminado</span><span class="text-[10px] text-slate-400">100%</span>
           </button>
           <div class="border-t border-slate-200 dark:border-zinc-800 my-1"></div>
-          <button onclick="toggleLineNumbers(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
-            <span>Numeración de líneas</span><span id="menuCheckLines" class="text-sky-600 font-bold">✓</span>
-          </button>
           <button onclick="toggleStatusBar(); closeAllMenus();" class="w-full px-3.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between">
             <span>Barra de estado inferior</span><span id="menuCheckStatus" class="text-sky-600 font-bold">✓</span>
           </button>
@@ -645,11 +642,8 @@
   <!-- 4. SINGLE LIVE FLEXIBLE WRITING SHEET                     -->
   <!-- ========================================================= -->
   <main class="flex-1 flex overflow-hidden bg-white dark:bg-[#1e1e22] relative">
-    <!-- Line Numbers Gutter -->
-    <div id="lineNumbersGutter" class="w-11 py-5 px-2 bg-slate-50 dark:bg-[#18181c] border-r border-slate-200/80 dark:border-zinc-800 text-right font-mono text-xs text-slate-400 dark:text-zinc-600 select-none overflow-hidden shrink-0 leading-[1.65]" style="font-size: 17px;"><div style="position:relative;height:541px;width:100%;"><div class="gutter-num-item" style="top:12px;height:28.05px;line-height:28.05px;">1</div><div class="gutter-num-item" style="top:40px;height:28.05px;line-height:28.05px;">2</div><div class="gutter-num-item" style="top:68px;height:28.05px;line-height:28.05px;">3</div><div class="gutter-num-item" style="top:96px;height:28.05px;line-height:28.05px;">4</div><div class="gutter-num-item" style="top:124px;height:28.05px;line-height:28.05px;">5</div><div class="gutter-num-item" style="top:152px;height:28.05px;line-height:28.05px;">6</div><div class="gutter-num-item" style="top:180px;height:28.05px;line-height:28.05px;">7</div><div class="gutter-num-item" style="top:208px;height:28.05px;line-height:28.05px;">8</div><div class="gutter-num-item" style="top:236px;height:28.05px;line-height:28.05px;">9</div><div class="gutter-num-item" style="top:264px;height:28.05px;line-height:28.05px;">10</div><div class="gutter-num-item" style="top:293px;height:28.05px;line-height:28.05px;">11</div><div class="gutter-num-item" style="top:321px;height:28.05px;line-height:28.05px;">12</div><div class="gutter-num-item" style="top:349px;height:28.05px;line-height:28.05px;">13</div><div class="gutter-num-item" style="top:377px;height:28.05px;line-height:28.05px;">14</div><div class="gutter-num-item" style="top:405px;height:28.05px;line-height:28.05px;">15</div><div class="gutter-num-item" style="top:433px;height:28.05px;line-height:28.05px;">16</div><div class="gutter-num-item" style="top:461px;height:28.05px;line-height:28.05px;">17</div><div class="gutter-num-item" style="top:489px;height:28.05px;line-height:28.05px;">18</div></div></div>
-
     <!-- Single Live Editable Flexible Sheet -->
-    <div id="sheetScrollWrapper" onscroll="syncGutterScroll()" class="flex-1 h-full overflow-auto">
+    <div id="sheetScrollWrapper" class="flex-1 h-full overflow-auto">
       <div id="liveSheetEditor" contenteditable="true" spellcheck="true" data-placeholder="Escribí acá tus notas..." oninput="handleLiveSheetInput()" onclick="updateCursorMetrics()" onkeyup="updateCursorMetrics(); if (cmdPaletteState.open &amp;&amp; !['ArrowDown','ArrowUp','Enter','Tab','Shift','Control','Alt','Meta'].includes(event.key)) evaluateCommandPaletteAtCaret();" onmouseup="updateCursorMetrics()" onkeydown="handleEditorKeyDown(event)" onpaste="handleEditorPaste(event)" class="text-slate-900 dark:text-zinc-100 select-text" style="font-size: 17px; white-space: pre-wrap;"><div class="txt-grande">Apuntes de Reunión — Producto</div>
 <div class="txt-chico">Seguimiento semanal del proyecto</div>
 <div><br></div>

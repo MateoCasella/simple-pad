@@ -201,20 +201,6 @@
       border-bottom: 2px solid #444444 !important;
       box-shadow: none;
     }
-    html.theme-win98 #lineNumbersGutter {
-      background-color: #dfdfdf !important;
-      border-right: 1px solid #808080 !important;
-      color: #404040 !important;
-      padding-top: 0 !important;
-      padding-bottom: 16px !important;
-      line-height: 1.65 !important;
-      width: 2.75rem !important;
-    }
-    html.theme-win98.dark #lineNumbersGutter {
-      background-color: #222222 !important;
-      border-right: 1px solid #111111 !important;
-      color: #888888 !important;
-    }
     html.theme-win98 #liveSheetEditor,
     html.theme-win98 #splitSheetEditor {
       padding: 16px 20px !important;
@@ -642,4 +628,3 @@
       border: 1px solid #888866 !important;
     }
 
-html.theme-win98 #lineNumbersGutter { width: 2rem !important; min-width: 2rem !important; padding-top: 0 !important; font-size: 11px !important; }
