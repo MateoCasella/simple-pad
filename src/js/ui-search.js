@@ -1028,7 +1028,7 @@
     function bootSimplePad() {
       const resolvedVersion = window.simplePadDesktop?.version ||
         document.getElementById('appVersion')?.textContent ||
-        '1.3.4';
+        '1.3.5';
       if (window.simplePadDesktop?.version) {
         document.getElementById('appVersion').textContent = window.simplePadDesktop.version;
       }
