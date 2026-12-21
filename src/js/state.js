@@ -87,7 +87,6 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       showSpellingUnderlines: true,
       showStatusBar: true,
       darkMode: false,
-      uiStyle: 'modern',
       lang: 'es',
       findCaseSensitive: false,
       findUseRegex: false,
@@ -233,7 +232,7 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         autocorrect: appState.autocorrect, wordAutocomplete: appState.wordAutocomplete,
         spellingMode: appState.spellingMode, personalDictionary: appState.personalDictionary,
         showSpellingUnderlines: appState.showSpellingUnderlines !== false,
-        uiStyle: appState.uiStyle, lang: appState.lang,
+        lang: appState.lang,
         showStatusBar: appState.showStatusBar,
         darkMode: appState.darkMode, splitView: appState.splitView,
         splitTabId: appState.splitTabId, tokenProfile: document.getElementById('tokenCalcProfile').value
@@ -267,7 +266,6 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       appState.autocorrect = appState.spellingMode === 'correct';
       appState.personalDictionary = normalizedSessionWords(snapshot.personalDictionary);
       appState.showSpellingUnderlines = snapshot.showSpellingUnderlines !== false;
-      appState.uiStyle = snapshot.uiStyle === 'win98' ? 'win98' : 'modern';
       appState.lang = snapshot.lang === 'en' ? 'en' : 'es';
       appState.showStatusBar = snapshot.showStatusBar !== false;
       appState.darkMode = snapshot.darkMode === true;

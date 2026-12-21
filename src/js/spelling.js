@@ -532,10 +532,11 @@
       list.replaceChildren();
       for (const word of appState.personalDictionary || []) {
         const row = document.createElement('li');
-        row.className = 'flex items-center justify-between py-1';
+        row.className = 'flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-zinc-800/80 font-mono text-xs';
         row.append(document.createTextNode(word));
         const button = document.createElement('button');
         button.textContent = labels.remove;
+        button.className = 'px-2 py-0.5 rounded border border-slate-300 dark:border-zinc-700 text-[11px] font-sans text-slate-600 dark:text-zinc-300 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 transition';
         button.setAttribute('aria-label', labels.remove + ' ' + word);
         button.onclick = () => {
           appState.personalDictionary = appState.personalDictionary.filter(w => w !== word);
@@ -555,10 +556,11 @@
         ignoredList.replaceChildren();
         for (const word of ignoredWords) {
           const row = document.createElement('li');
-          row.className = 'flex items-center justify-between py-1';
+          row.className = 'flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-zinc-800/80 font-mono text-xs';
           row.append(document.createTextNode(word));
           const button = document.createElement('button');
           button.textContent = labels.remove;
+          button.className = 'px-2 py-0.5 rounded border border-slate-300 dark:border-zinc-700 text-[11px] font-sans text-slate-600 dark:text-zinc-300 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-300 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 transition';
           button.setAttribute('aria-label', labels.remove + ' ' + word);
           button.onclick = () => unignoreWordInTab(word, activeTab);
           row.append(button);
@@ -738,11 +740,19 @@
       menu.replaceChildren();
       function option(label, action) {
         const button = document.createElement('button'); button.textContent = label;
-        button.className = 'block px-3 py-1 text-left w-full';
+        button.className = action === 'replace'
+          ? 'w-full px-2.5 py-1.5 rounded text-left text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition block'
+          : 'w-full px-2.5 py-1.5 rounded text-left text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition block';
         button.onclick = () => { menu.hidePopover(); applySpellingAction({action,word,replacement:suggestion}); };
         menu.append(button);
       }
-      if (suggestion) option(suggestion,'replace');
+      if (suggestion) {
+        option(suggestion,'replace');
+        const sep = document.createElement('div');
+        sep.className = 'my-1 border-t border-slate-200 dark:border-zinc-800';
+        sep.setAttribute('role', 'separator');
+        menu.append(sep);
+      }
       option(spellingLabels[appState.lang].addWord,'add');
       option(spellingLabels[appState.lang].ignoreInNote,'ignore');
       menu.showPopover();

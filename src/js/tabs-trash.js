@@ -267,18 +267,11 @@
       appState.tabs.forEach(tab => {
         const isActive = tab.id === appState.activeTabId;
         const tabEl = document.createElement('div');
-        const isWin98 = appState.uiStyle !== 'modern';
-        tabEl.className = isWin98
-          ? `group flex items-center gap-2 px-3 py-1 text-[11.5px] cursor-pointer shrink-0 max-w-[210px] font-mono ${
-              isActive
-                ? 'bg-[#c0c0c0] dark:bg-[#2b2b2b] text-black dark:text-white font-bold border-t-2 border-l-2 border-white dark:border-[#555] border-r-2 border-r-[#404040] dark:border-r-[#111] relative top-[1px]'
-                : 'bg-[#a8a8a8] dark:bg-[#1f1f1f] text-black/85 dark:text-zinc-300 border-t border-l border-[#dfdfdf] dark:border-[#3a3a3a] border-r border-r-[#404040] hover:bg-[#b8b8b8] dark:hover:bg-[#2a2a2a]'
-            }`
-          : `group flex items-center gap-1.5 px-2.5 py-1.5 rounded-t-lg text-[11.5px] cursor-pointer border-t border-x transition shrink-0 max-w-[210px] font-mono ${
-              isActive
-                ? 'bg-[#f9fafc] dark:bg-[#24262b] text-slate-900 dark:text-white font-semibold border-[#dce3ec] dark:border-[#30333b] shadow-2xs'
-                : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-[#24262b]/60 hover:text-slate-800 dark:hover:text-slate-200'
-            }`;
+        tabEl.className = `group flex items-center gap-1.5 px-2.5 py-1.5 rounded-t-lg text-[11.5px] cursor-pointer border-t border-x transition shrink-0 max-w-[210px] font-mono ${
+          isActive
+            ? 'bg-[#f9fafc] dark:bg-[#24262b] text-slate-900 dark:text-white font-semibold border-[#dce3ec] dark:border-[#30333b] shadow-2xs'
+            : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-[#24262b]/60 hover:text-slate-800 dark:hover:text-slate-200'
+        }`;
         tabEl.setAttribute('data-tab-id', tab.id);
         if (isActive) tabEl.setAttribute('data-active', 'true');
         tabEl.title = (typeof t === 'function')
@@ -316,9 +309,7 @@
 
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
-        closeBtn.className = isWin98
-          ? 'tab-close-btn w-[15px] h-[15px] rounded-xs flex items-center justify-center shrink-0 hover:bg-slate-300 dark:hover:bg-zinc-700 text-slate-600 dark:text-zinc-300 hover:text-black dark:hover:text-white transition'
-          : 'tab-close-btn w-[18px] h-[18px] rounded flex items-center justify-center shrink-0 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
+        closeBtn.className = 'tab-close-btn w-[18px] h-[18px] rounded flex items-center justify-center shrink-0 hover:bg-slate-300/80 dark:hover:bg-zinc-700 text-slate-400 hover:text-slate-900 dark:hover:text-white transition';
         const closeTitle = t('Cerrar pestaña · Papelera (15 días)', 'Close tab · Recycle Bin (15 days)');
         closeBtn.title = closeTitle;
         closeBtn.setAttribute('aria-label', t('Cerrar pestaña', 'Close tab'));

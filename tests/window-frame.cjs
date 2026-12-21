@@ -28,13 +28,15 @@ async function checkWindow(win) {
   const version = require('../package.json').version;
   assert.deepEqual(await run(() => [window.simplePadDesktop.version, document.getElementById('appVersion').textContent]),
     [version, version], 'Acerca de muestra la versión del paquete instalado');
-  async function frame(style) {
+  async function frame() {
     const state = await run(() => {
       const header = document.querySelector('header');
       const nodes = [header.querySelector('[title="Simple Pad"]'), header.querySelector('[data-tab-id]'),
         ...header.querySelectorAll('.win-ctrl-btn')];
       return {
-        active: appState.uiStyle, desktop: document.documentElement.classList.contains('is-desktop'),
+        modernOnly: document.documentElement.classList.contains('theme-modern') &&
+          !document.documentElement.classList.contains('theme-win98'),
+        desktop: document.documentElement.classList.contains('is-desktop'),
         display: getComputedStyle(document.getElementById('desktopWindowControls')).display,
         drag: getComputedStyle(header).getPropertyValue('-webkit-app-region'),
         controls: nodes.slice(2).map(el => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
@@ -45,18 +47,15 @@ async function checkWindow(win) {
         })
       };
     });
-    assert.deepEqual([state.active, state.desktop, state.display, state.drag], [style, true, 'flex', 'drag']);
+    assert.deepEqual([state.modernOnly, state.desktop, state.display, state.drag], [true, true, 'flex', 'drag']);
     assert.deepEqual(state.controls, Array(3).fill('no-drag'));
     if (process.platform === 'win32') {
-      // Ask Windows how it actually routes a click, including hit testing after a style switch.
+      // Ask Windows how it actually routes a click, including hit testing after theme toggles.
       const hitTest = require('./window-hit-win.cjs');
       assert.deepEqual(await hitTest(win, state.points), [2, 1, 1, 1, 1],
         'Windows debe permitir arrastrar el título y hacer clic en pestañas y controles');
     }
     return state.points;
-  }
-  async function switchStyle(style) {
-    await run(name => document.querySelector('button[onclick*="setUiStyle(\'' + name + '\')"]').click(), style);
   }
 
   function assertCentered(bounds, workArea, label) {
@@ -72,26 +71,26 @@ async function checkWindow(win) {
   const { screen } = require('electron');
   const expectedBoundsPath = path.join(app.getPath('userData'), 'expected-frame-bounds.json');
 
-  let points = await frame('modern');
+  let points = await frame();
   if (phase === 'first') {
     const wa = screen.getDisplayMatching(win.getBounds()).workArea;
     assertCentered(win.getBounds(), wa, 'La ventana inicial debe estar centrada');
     clickAt(points[3]);
     await waitFor(() => win.isMaximized(), 'El botón Maximizar no maximizó la ventana');
-    points = await frame('modern');
+    points = await frame();
     clickAt(points[3]);
     await waitFor(() => !win.isMaximized(), 'El botón Maximizar no restauró la ventana');
     await delay(120);
     assertCentered(win.getBounds(), wa, 'La ventana restaurada debe seguir centrada');
-    points = await frame('modern');
+    points = await frame();
     clickAt(points[2]);
     await waitFor(() => win.isMinimized(), 'El botón Minimizar no minimizó la ventana');
     win.restore();
     await waitFor(() => !win.isMinimized(), 'No se pudo restaurar la ventana de prueba');
-    await switchStyle('win98');
-    await frame('win98');
-    await switchStyle('modern');
-    await frame('modern');
+    await run(() => toggleTheme());
+    await frame();
+    await run(() => toggleTheme());
+    await frame();
     const loaded = once(contents, 'did-finish-load');
     contents.reload();
     await loaded;
@@ -105,7 +104,7 @@ async function checkWindow(win) {
     });
     await delay(220);
     fs.writeFileSync(expectedBoundsPath, JSON.stringify(win.getBounds()), 'utf8');
-    points = await frame('modern');
+    points = await frame();
   } else if (phase === 'restart' && fs.existsSync(expectedBoundsPath)) {
     const expected = JSON.parse(fs.readFileSync(expectedBoundsPath, 'utf8'));
     const actual = win.getBounds();

@@ -244,9 +244,6 @@
       border-top-left-radius: 0.45rem;
       border-top-right-radius: 0.45rem;
     }
-    html.theme-win98 .code-widget-header {
-      border-radius: 0 !important;
-    }
     .dark .code-widget {
       border-color: #3f3f46;
       background-color: #18181c;
@@ -707,135 +704,6 @@
       border-top-left-radius: 0.45rem;
       border-top-right-radius: 0.45rem;
     }
-    html.theme-win98 .math-widget-header,
-    html.theme-win98 .math-dropdown-menu {
-      border-radius: 0 !important;
-    }
-    html.theme-win98 .math-dropdown-menu {
-      background-color: #c0c0c0 !important;
-      color: #000000 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-      box-shadow: 2px 2px 0 rgba(0,0,0,0.35) !important;
-    }
-    html.theme-win98 .widget-dropdown-btn {
-      border-radius: 0 !important;
-      background-color: #c0c0c0 !important;
-      color: #000000 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-    }
-    html.theme-win98 .widget-dropdown-btn:active {
-      border-top: 2px solid #404040 !important;
-      border-left: 2px solid #404040 !important;
-      border-right: 2px solid #ffffff !important;
-      border-bottom: 2px solid #ffffff !important;
-    }
-    html.theme-win98.dark .widget-dropdown-btn {
-      background-color: #3a3a3a !important;
-      color: #f0f0f0 !important;
-      border-top-color: #5a5a5a !important;
-      border-left-color: #5a5a5a !important;
-      border-right-color: #141414 !important;
-      border-bottom-color: #141414 !important;
-    }
-    html.theme-win98 .widget-dropdown-menu,
-    html.theme-win98 .math-dropdown-menu {
-      border-radius: 0 !important;
-      background-color: #c0c0c0 !important;
-      color: #000000 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-      box-shadow: 2px 2px 0 rgba(0,0,0,0.35) !important;
-    }
-    html.theme-win98.dark .widget-dropdown-menu,
-    html.theme-win98.dark .math-dropdown-menu {
-      background-color: #2b2b2b !important;
-      color: #f0f0f0 !important;
-      border-top-color: #555555 !important;
-      border-left-color: #555555 !important;
-      border-right-color: #111111 !important;
-      border-bottom-color: #111111 !important;
-    }
-    html.theme-win98 .widget-dropdown-menu button:hover,
-    html.theme-win98 .math-dropdown-menu button:hover {
-      background-color: #000080 !important;
-      color: #ffffff !important;
-    }
-    html.theme-win98 .widget-dropdown-menu button:hover *,
-    html.theme-win98 .math-dropdown-menu button:hover * {
-      color: #ffffff !important;
-    }
-    /* Win98 Classic styling for #scienceCommandsModal interior */
-    html.theme-win98 #scienceCommandsModal .sci-tabs-bar {
-      background-color: #c0c0c0 !important;
-      border-bottom: 1px solid #808080 !important;
-      color: #000000 !important;
-    }
-    html.theme-win98.dark #scienceCommandsModal .sci-tabs-bar {
-      background-color: #2b2b2b !important;
-      border-bottom: 1px solid #141414 !important;
-      color: #f0f0f0 !important;
-    }
-    html.theme-win98 #scienceCommandsModal .sci-tab-btn,
-    html.theme-win98 #scienceCommandsModal .sci-copy-btn {
-      border-radius: 0 !important;
-      background-color: #c0c0c0 !important;
-      color: #000000 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-    }
-    html.theme-win98 #scienceCommandsModal .sci-tab-btn.is-active {
-      background-color: #dfdfdf !important;
-      border-top: 2px solid #404040 !important;
-      border-left: 2px solid #404040 !important;
-      border-right: 2px solid #ffffff !important;
-      border-bottom: 2px solid #ffffff !important;
-      font-weight: 700 !important;
-    }
-    html.theme-win98.dark #scienceCommandsModal .sci-tab-btn,
-    html.theme-win98.dark #scienceCommandsModal .sci-copy-btn {
-      background-color: #3a3a3a !important;
-      color: #f0f0f0 !important;
-      border-top-color: #5a5a5a !important;
-      border-left-color: #5a5a5a !important;
-      border-right-color: #141414 !important;
-      border-bottom-color: #141414 !important;
-    }
-    html.theme-win98.dark #scienceCommandsModal .sci-tab-btn.is-active {
-      background-color: #222222 !important;
-      border-top-color: #141414 !important;
-      border-left-color: #141414 !important;
-      border-right-color: #5a5a5a !important;
-      border-bottom-color: #5a5a5a !important;
-    }
-    html.theme-win98 #scienceCommandsBody {
-      background-color: #ffffff !important;
-      border-top: 2px solid #808080 !important;
-      border-left: 2px solid #808080 !important;
-      border-right: 2px solid #ffffff !important;
-      border-bottom: 2px solid #ffffff !important;
-      margin: 4px !important;
-    }
-    html.theme-win98.dark #scienceCommandsBody {
-      background-color: #1a1a1a !important;
-      border-top-color: #111111 !important;
-      border-left-color: #111111 !important;
-      border-right-color: #4a4a4a !important;
-      border-bottom-color: #4a4a4a !important;
-    }
-    html.theme-win98 #scienceCommandsBody code,
-    html.theme-win98 #scienceCommandsBody .rounded-md {
-      border-radius: 0 !important;
-    }
     /* Science Formula Autocomplete Popup */
     #scienceAutocompletePopup {
       position: fixed;
@@ -844,22 +712,6 @@
       max-width: 340px;
       max-height: 220px;
       overflow-y: auto;
-    }
-    html.theme-win98 #scienceAutocompletePopup {
-      background-color: #c0c0c0 !important;
-      color: #000000 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-      box-shadow: 2px 2px 0 rgba(0,0,0,0.35) !important;
-    }
-    html.theme-win98 #scienceAutocompletePopup .sci-ac-item.is-selected {
-      background-color: #000080 !important;
-      color: #ffffff !important;
-    }
-    html.theme-win98 #scienceAutocompletePopup .sci-ac-item.is-selected * {
-      color: #ffffff !important;
     }
     .dark .math-widget {
       border-color: #3f3f46;
@@ -904,40 +756,6 @@
       color: inherit;
     }
     /* Scientific notation styles are shared by the editor and standalone HTML export. */
-    /* Win98 styling for .math-widget */
-    html.theme-win98 .math-widget {
-      border-radius: 0 !important;
-      border-top: 2px solid #ffffff !important;
-      border-left: 2px solid #ffffff !important;
-      border-right: 2px solid #404040 !important;
-      border-bottom: 2px solid #404040 !important;
-      background-color: #ffffff !important;
-      color: #000000 !important;
-    }
-    html.theme-win98.dark .math-widget {
-      background-color: #181818 !important;
-      color: #e5e5e5 !important;
-      border-top-color: #4a4a4a !important;
-      border-left-color: #4a4a4a !important;
-      border-right-color: #111111 !important;
-      border-bottom-color: #111111 !important;
-    }
-    html.theme-win98 .math-widget > div:first-child {
-      background-color: #c0c0c0 !important;
-      border-bottom: 1px solid #808080 !important;
-      color: #000000 !important;
-    }
-    html.theme-win98.dark .math-widget > div:first-child {
-      background-color: #2b2b2b !important;
-      border-bottom: 1px solid #111111 !important;
-      color: #e5e5e5 !important;
-    }
-    html.theme-win98 .math-result-badge {
-      border-radius: 0 !important;
-      background: #ffffe1 !important;
-      color: #000080 !important;
-      border: 1px solid #808080 !important;
-    }
     @media print {
       .math-widget > div:first-child,
       .math-input-layer { display: none !important; }
@@ -963,8 +781,7 @@
     }
     header #newTabBtn,
     header button[onclick="createNewTab()"],
-    #btnOpenTrash,
-    #btnRetroFullscreen {
+    #btnOpenTrash {
       padding: 1px 4px !important;
       min-height: 20px !important;
       height: 21px !important;
@@ -1011,22 +828,6 @@
       font-size: 10.5px !important;
       line-height: 1 !important;
     }
-    html.theme-win98 #classicStatusBar {
-      padding: 1px 4px !important;
-    }
-    html.theme-win98 #classicStatusBar > div > span,
-    html.theme-win98 #classicStatusBar > div > button {
-      padding-top: 0 !important;
-      padding-bottom: 0 !important;
-      line-height: 16px !important;
-    }
-    html.theme-win98 main {
-      margin: 2px !important;
-    }
-    html.theme-win98 #liveSheetEditor,
-    html.theme-win98 #splitSheetEditor {
-      padding: 12px 16px !important;
-    }
     html.theme-modern #liveSheetEditor,
     html.theme-modern #splitSheetEditor {
       padding: 14px 22px !important;
@@ -1062,37 +863,6 @@ html.is-desktop #desktopWindowControls {
   background-color: #e81123 !important;
   color: #ffffff !important;
 }
-/* Authentic Compact Classic Win98 3D Titlebar Buttons */
-html.theme-win98 .win-ctrl-btn {
-  width: 18px !important;
-  height: 16px !important;
-  border-radius: 0 !important;
-  background-color: #c0c0c0 !important;
-  color: #000000 !important;
-  border-top: 2px solid #ffffff !important;
-  border-left: 2px solid #ffffff !important;
-  border-right: 2px solid #404040 !important;
-  border-bottom: 2px solid #404040 !important;
-  margin-bottom: 3px;
-}
-html.theme-win98 .win-ctrl-btn:active {
-  border-top: 2px solid #404040 !important;
-  border-left: 2px solid #404040 !important;
-  border-right: 2px solid #ffffff !important;
-  border-bottom: 2px solid #ffffff !important;
-}
-html.theme-win98 .win-ctrl-close:hover {
-  background-color: #c0c0c0 !important;
-  color: #000000 !important;
-}
-html.theme-win98.dark .win-ctrl-btn {
-  background-color: #3a3a3a !important;
-  color: #f0f0f0 !important;
-  border-top-color: #5a5a5a !important;
-  border-left-color: #5a5a5a !important;
-  border-right-color: #141414 !important;
-  border-bottom-color: #141414 !important;
-}
 html.is-desktop header button,
 html.is-desktop header input,
 html.is-desktop header [data-tab-id],
@@ -1126,51 +896,58 @@ html.is-desktop header .dropdown-panel {
   max-height: 86vh;
   margin: auto;
   padding: 20px;
-  border: 1px solid #929baa;
-  border-radius: 8px;
-  background: #fff;
-  color: #18202b;
-  box-shadow: 0 14px 48px #0004;
+  border: 1px solid #d4d4d8;
+  border-radius: 4px;
+  background: #ffffff;
+  color: #09090b;
+  font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  box-shadow: 0 14px 42px rgba(0, 0, 0, 0.16);
 }
-#jsonReadingDialog::backdrop { background: #17213066; }
-#jsonReadingDialog h2 { font-size: 18px; font-weight: 600; }
+#jsonReadingDialog::backdrop { background: rgba(9, 9, 11, 0.48); }
+#jsonReadingDialog h2 { font-size: 16px; font-weight: 600; }
 #jsonReadingDialog p { margin: 6px 0 12px; font-size: 13px; }
 #jsonReadingDialog pre {
   max-height: 57vh;
   overflow: auto;
   padding: 12px;
-  background: #f4f6f8;
-  font: 13px/1.5 Consolas, monospace;
+  background: #f8f8f9;
+  border: 1px solid #e4e4e7;
+  border-radius: 3px;
+  font: 13px/1.5 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace;
   user-select: text;
   white-space: pre;
 }
 .json-reading-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .json-reading-actions button, .json-block-action {
-  padding: 3px 8px;
-  border: 1px solid #939cab;
-  border-radius: 4px;
+  padding: 4px 10px;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
   font-size: 12px;
 }
-.dark #jsonReadingDialog { background: #23272d; color: #edf2f7; }
-.dark #jsonReadingDialog pre { background: #191c20; }
+.dark #jsonReadingDialog { background: #18181c; color: #f4f4f5; border-color: #32323a; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.52); }
+.dark #jsonReadingDialog pre { background: #121216; border-color: #2e2e36; }
 
 #jsonReadingDialog [hidden] { display: none !important; }
 #jsonReadingDialog .json-view-switch, #jsonReadingDialog .json-tree-toolbar,
 #jsonReadingDialog .json-selection-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 #jsonReadingDialog .json-view-switch { margin: 10px 0 14px; }
-#jsonReadingDialog button { padding: 3px 8px; border: 1px solid #939cab; border-radius: 4px; font-size: 12px; }
-#jsonReadingDialog button[aria-pressed="true"] { border-color: #42759c; background: #dfedf8; color: #173e60; }
+#jsonReadingDialog button { padding: 4px 10px; border: 1px solid #d4d4d8; border-radius: 3px; font-size: 12px; }
+#jsonReadingDialog button[aria-pressed="true"] { border-color: #0284c7; background: #e0f2fe; color: #0c4a6e; }
 #jsonReadingDialog button:disabled { opacity: .45; }
 #jsonReadingDialog input[type="search"], #jsonReadingDialog textarea {
-  background: inherit; color: inherit; border: 1px solid #939cab; padding: 5px 7px; border-radius: 3px;
+  background: inherit; color: inherit; border: 1px solid #d4d4d8; padding: 5px 8px; border-radius: 3px;
 }
+.dark #jsonReadingDialog button,
+.dark #jsonReadingDialog input[type="search"],
+.dark #jsonReadingDialog textarea { border-color: #32323a; }
 #jsonReadingDialog input[type="search"] { flex: 1 1 130px; min-width: 0; }
 #jsonReadingDialog textarea { width: 100%; margin-top: 8px; }
 .json-tree-toolbar output { min-width: 2.5em; text-align: center; font-size: 12px; }
 .json-tree {
   height: clamp(130px, 42vh, 420px); overflow: auto; position: relative;
-  margin: 9px 0; border: 1px solid #939cab; border-radius: 4px; font: 13px/1.35 Consolas, monospace;
+  margin: 9px 0; border: 1px solid #d4d4d8; border-radius: 3px; font: 13px/1.35 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace;
 }
+.dark .json-tree { border-color: #32323a; background: #121216; }
 .json-tree-content { position: relative; }
 .json-tree-row {
   position: absolute; inset-inline: 0; height: 29px; display: flex; align-items: center;

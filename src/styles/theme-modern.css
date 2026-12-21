@@ -62,15 +62,6 @@
       background: #111114 !important;
       border-bottom: 1px solid #27272a !important;
     }
-    /* Sharp graphite app icon badge instead of rounded blue */
-    html.theme-modern header .modern-only > div {
-      background-color: #18181b !important;
-      border-radius: 2px !important;
-    }
-    html.theme-modern.dark header .modern-only > div {
-      background-color: #f4f4f5 !important;
-      color: #09090b !important;
-    }
     /* Sharp productive tabs with crisp top accent line */
     html.theme-modern .notepad-tab {
       border-radius: 2px 2px 0 0 !important;
@@ -173,47 +164,97 @@
     html.theme-modern nav u {
       text-decoration: none !important;
     }
-    html.theme-modern .win98-only {
-      display: none !important;
-    }
-    html.theme-win98 .modern-only {
-      display: none !important;
-    }
 
-    /* Authentic Windows 98 Typography (Tahoma/MS Sans Serif for UI + Lucida Console/Courier New for Notepad Sheet) */
-    html.theme-win98 body,
-    html.theme-win98 header,
-    html.theme-win98 header *,
-    html.theme-win98 nav,
-    html.theme-win98 nav *,
-    html.theme-win98 footer,
-    html.theme-win98 footer *,
-    html.theme-win98 .dropdown-panel,
-    html.theme-win98 .dropdown-panel *,
-    html.theme-win98 #trashModal,
-    html.theme-win98 #trashModal *,
-    html.theme-win98 #globalSearchModal,
-    html.theme-win98 #globalSearchModal *,
-    html.theme-win98 #shortcutsGuideModal,
-    html.theme-win98 #shortcutsGuideModal *,
-    html.theme-win98 #tokenCalculatorPopover,
-    html.theme-win98 #tokenCalculatorPopover *,
-    html.theme-win98 #diagramContextMenu,
-    html.theme-win98 #diagramContextMenu *,
-    html.theme-win98 #tabContextMenu,
-    html.theme-win98 #tabContextMenu *,
-    html.theme-win98 #commandPalettePopup, html.theme-win98 #wordAutocompletePopup,
-    html.theme-win98 #commandPalettePopup *, html.theme-win98 #wordAutocompletePopup, html.theme-win98 #wordAutocompletePopup * {
-      font-family: 'MS Sans Serif', 'Tahoma', 'Geneva', Arial, sans-serif !important;
+    /* Unified Modern Menus, Popups, Context Menus & Dialogs (REQ-13) */
+    html.theme-modern .menu-trigger.is-open,
+    html.theme-modern .menu-trigger[aria-expanded="true"],
+    html.theme-modern .widget-dropdown-btn.is-open,
+    html.theme-modern .widget-dropdown-btn[aria-expanded="true"] {
+      background-color: #e4e4e7 !important;
+      color: #09090b !important;
     }
-    html.theme-win98 #liveSheetEditor,
-    html.theme-win98 #splitSheetEditor,
-    html.theme-win98 .diagram-shape-text,
-    html.theme-win98 .code-editor-area,
-    html.theme-win98 .code-highlight-layer,
-    html.theme-win98 .code-input-layer,
-    html.theme-win98 .table-widget table {
-      font-family: 'Lucida Console', 'Courier New', 'Courier Prime', monospace !important;
+    html.theme-modern.dark .menu-trigger.is-open,
+    html.theme-modern.dark .menu-trigger[aria-expanded="true"],
+    html.theme-modern.dark .widget-dropdown-btn.is-open,
+    html.theme-modern.dark .widget-dropdown-btn[aria-expanded="true"] {
+      background-color: #27272f !important;
+      color: #ffffff !important;
+    }
+    html.theme-modern .dropdown-panel,
+    html.theme-modern .widget-dropdown-menu,
+    html.theme-modern #tabContextMenu,
+    html.theme-modern #diagramContextMenu,
+    html.theme-modern #browserSpellingMenu,
+    html.theme-modern #commandPalettePopup,
+    html.theme-modern #wordAutocompletePopup,
+    html.theme-modern #scienceAutocompletePopup,
+    html.theme-modern #replaceRowContainer {
+      border-radius: 4px !important;
+      border: 1px solid #d4d4d8 !important;
+      background-color: #ffffff !important;
+      color: #18181b !important;
+      box-shadow: 0 10px 28px rgba(9, 9, 11, 0.14), 0 2px 6px rgba(9, 9, 11, 0.06) !important;
+      padding: 4px;
+      font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif !important;
+    }
+    html.theme-modern.dark .dropdown-panel,
+    html.theme-modern.dark .widget-dropdown-menu,
+    html.theme-modern.dark #tabContextMenu,
+    html.theme-modern.dark #diagramContextMenu,
+    html.theme-modern.dark #browserSpellingMenu,
+    html.theme-modern.dark #commandPalettePopup,
+    html.theme-modern.dark #wordAutocompletePopup,
+    html.theme-modern.dark #scienceAutocompletePopup,
+    html.theme-modern.dark #replaceRowContainer {
+      border-color: #32323a !important;
+      background-color: #18181c !important;
+      color: #f4f4f5 !important;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.32) !important;
+    }
+    html.theme-modern #commandPalettePopup,
+    html.theme-modern #wordAutocompletePopup {
+      padding: 0;
+    }
+    html.theme-modern .dropdown-panel button,
+    html.theme-modern .widget-dropdown-menu button,
+    html.theme-modern #tabContextMenu button,
+    html.theme-modern #diagramContextMenu button,
+    html.theme-modern #browserSpellingMenu button {
+      border-radius: 3px !important;
+      font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif !important;
+      font-size: 12px;
+      line-height: 1.35;
+      transition: background-color 110ms ease, color 110ms ease;
+    }
+    html.theme-modern .dropdown-panel button:focus-visible,
+    html.theme-modern .widget-dropdown-menu button:focus-visible,
+    html.theme-modern #tabContextMenu button:focus-visible,
+    html.theme-modern #diagramContextMenu button:focus-visible,
+    html.theme-modern #browserSpellingMenu button:focus-visible {
+      outline: 2px solid #0284c7;
+      outline-offset: -2px;
+    }
+    html.theme-modern .dropdown-panel kbd,
+    html.theme-modern #diagramContextMenu kbd {
+      font-family: 'Share Tech Mono', 'Cascadia Mono', Consolas, monospace !important;
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background-color: #f4f4f5;
+      border: 1px solid #e4e4e7;
+      color: #52525b;
+    }
+    html.theme-modern.dark .dropdown-panel kbd,
+    html.theme-modern.dark #diagramContextMenu kbd {
+      background-color: #23232b;
+      border-color: #34343e;
+      color: #a1a1aa;
+    }
+    html.theme-modern dialog {
+      font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+    }
+    html.theme-modern dialog::backdrop {
+      background: rgba(9, 9, 11, 0.48);
     }
 
 

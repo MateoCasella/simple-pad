@@ -637,61 +637,22 @@
     // ==========================================
     function applyTheme() {
       const root = document.documentElement;
-      if (appState.darkMode) {
-        root.classList.add('dark');
-      } else {
-        root.classList.remove('dark');
-      }
-      const isWin98 = appState.uiStyle !== 'modern';
-      root.classList.toggle('theme-win98', isWin98);
-      root.classList.toggle('theme-modern', !isWin98);
+      root.classList.toggle('dark', Boolean(appState.darkMode));
+      root.classList.add('theme-modern');
       syncDesktopTitleBarOverlay();
 
       const checkDark = document.getElementById('menuCheckDarkMode');
       if (checkDark) checkDark.textContent = appState.darkMode ? '✓' : '';
-      const chkMod = document.getElementById('checkStyleModern');
-      const chk98 = document.getElementById('checkStyleWin98');
-      if (chkMod) chkMod.textContent = !isWin98 ? '✓' : '';
-      if (chk98) chk98.textContent = isWin98 ? '✓' : '';
     }
 
     function syncDesktopTitleBarOverlay() {
       if (!window.simplePadDesktop || !window.simplePadDesktop.isDesktop) return;
       document.documentElement.classList.add('is-desktop');
       if (typeof window.simplePadDesktop.setTitleBarTheme === 'function') {
-        const isWin98 = appState.uiStyle === 'win98';
         const isDark = Boolean(appState.darkMode);
-        let color = '#ececef';
-        let symbolColor = '#18181b';
-        if (isWin98) {
-          color = isDark ? '#0b4a7a' : '#1084d0';
-          symbolColor = '#ffffff';
-        } else if (isDark) {
-          color = '#111114';
-          symbolColor = '#f4f4f5';
-        }
+        const color = isDark ? '#111114' : '#ececef';
+        const symbolColor = isDark ? '#f4f4f5' : '#18181b';
         window.simplePadDesktop.setTitleBarTheme({ color, symbolColor });
-      }
-    }
-
-    function setUiStyle(styleName) {
-      appState.uiStyle = styleName === 'modern' ? 'modern' : 'win98';
-      applyTheme();
-      if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
-      renderTabsStrip();
-      saveTabsToStorage();
-      showToast(appState.uiStyle === 'win98' ? t('Estilo: Clásico (Windows 98)', 'Style: Classic (Windows 98)') : t('Estilo: Moderno', 'Style: Modern'));
-    }
-
-    function toggleRetroFullscreen() {
-      try {
-        if (!document.fullscreenElement) {
-          document.documentElement.requestFullscreen();
-        } else {
-          document.exitFullscreen();
-        }
-      } catch (e) {
-        showToast('Usá F11 para pantalla completa');
       }
     }
 
@@ -991,6 +952,17 @@
       if (typeof applyLanguage === 'function') applyLanguage(appState.lang || 'es', true);
       syncDesktopWindowControls(false);
       renderAll();
+      document.querySelectorAll('nav > div:first-child .menu-trigger').forEach(trigger => {
+        const panel = trigger.parentElement?.querySelector('.dropdown-panel[id]');
+        if (!panel) return;
+        trigger.setAttribute('aria-haspopup', 'true');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.addEventListener('mouseenter', () => {
+          if (!panel.classList.contains('hidden')) return;
+          const anyTopOpen = Boolean(document.querySelector('nav > div:first-child .dropdown-panel[id]:not(.hidden)'));
+          if (anyTopOpen) toggleMenu(panel.id);
+        });
+      });
       if (window.simplePadDesktop?.onWindowStateChange) {
         window.simplePadDesktop.onWindowStateChange(state => {
           syncDesktopWindowControls(Boolean(state && state.isMaximized));
