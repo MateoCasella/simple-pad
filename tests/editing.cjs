@@ -731,6 +731,56 @@ module.exports = async ({ run, key, reload }) => {
     });
     assert.equal(repeatRes.tableSurvived, true);
     assert.equal(repeatRes.shapeCountAfter, repeatRes.shapeCountBefore);
+
+    // Sanitización de HTML pegado (BUG-01): bloquea widgets falsificados, overlays fijos e img onerror, preservando formato legítimo
+    const pasteSec = await run(async () => {
+      window.__paste_xss_fired = 0;
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.focus();
+      const sel = getSelection();
+      const r = document.createRange();
+      r.selectNodeContents(ed);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      const evilState = JSON.stringify({
+        canvasW: 300, canvasH: 100,
+        shapes: [{ id: 's1', type: 'rect', x: 10, y: 10, w: 120, h: 60, html: '<img src=x onerror=window.__paste_xss_fired++>' }],
+        connectors: []
+      }).replace(/"/g, '&quot;');
+      const payloadHtml =
+        `<div class="diagram-widget" contenteditable="false" data-diagram-id="diag-evil" data-state="${evilState}"></div>` +
+        `<div style="position:fixed;inset:0;z-index:999999;background:red">OVERLAY</div>` +
+        `<img src="http://127.0.0.1:1/beacon.png" onerror="window.__paste_xss_fired++">` +
+        `<div><b>Seguro</b> <span style="background-color:#fef08a;color:#0f172a;">Resaltado</span></div>`;
+      const transfer = new DataTransfer();
+      transfer.setData('text/html', payloadHtml);
+      transfer.setData('text/plain', 'OVERLAY Seguro Resaltado');
+      const ev = new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true });
+      ed.dispatchEvent(ev);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      const html = ed.innerHTML;
+      const fixedEls = [...ed.querySelectorAll('*')].filter(el => el.style.position === 'fixed' || el.style.zIndex === '999999');
+      return {
+        defaultPrevented: ev.defaultPrevented,
+        xssFired: window.__paste_xss_fired,
+        hasEvilWidget: Boolean(ed.querySelector('.diagram-widget, [data-state]')),
+        hasImg: Boolean(ed.querySelector('img')),
+        fixedCount: fixedEls.length,
+        hasBold: html.includes('<b>Seguro</b>'),
+        hasHighlight: html.includes('hl-yellow') || html.includes('background-color:#fef08a') || html.includes('background-color: rgb(254, 240, 138)')
+      };
+    });
+    assert.deepEqual(pasteSec, {
+      defaultPrevented: true,
+      xssFired: 0,
+      hasEvilWidget: false,
+      hasImg: false,
+      fixedCount: 0,
+      hasBold: true,
+      hasHighlight: true
+    }, 'handleEditorPaste debe sanitizar payloads XSS/overlay/img y conservar formato legítimo');
   });
   assert.deepEqual(errors, []);
 };

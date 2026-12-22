@@ -103,7 +103,8 @@ function jsonPasteOnSheet(event) {
   const text = event.clipboardData?.getData('text/plain');
   if (!text || !/^\s*(?:\{|\[)/.test(text)) return false;
   const editor = getActiveEditor(), selection = window.getSelection();
-  if (event.target.closest('.code-widget, .math-widget, .diagram-widget, .table-widget') ||
+  const targetEl = event.target?.nodeType === 1 ? event.target : event.target?.parentElement;
+  if (targetEl?.closest?.('.code-widget, .math-widget, .diagram-widget, .table-widget') ||
       !selection?.rangeCount || !editor.contains(selection.anchorNode)) return false;
   const range = selection.getRangeAt(0);
   if (!editor.contains(range.commonAncestorContainer)) return false;

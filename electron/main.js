@@ -1,13 +1,88 @@
 const { app, BrowserWindow, Menu, ipcMain, dialog, screen } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
+const fsSync = require('fs');
+const { fileURLToPath } = require('url');
 const { configureSpelling, spellingMenuItems } = require('./spelling');
 const { createWindowStateManager, MIN_WIDTH, MIN_HEIGHT } = require('./window-state');
 const { randomUUID } = require('crypto');
 
 const MAX_NOTE_BYTES = 20 * 1024 * 1024;
+const MAX_AUTHORIZED_PATHS = 500;
+const APP_INDEX_PATH = path.resolve(__dirname, '..', 'index.html');
 const fileWrites = new Map();
 let lastDiskSave = 0;
+let authorizedCachePath = null;
+let authorizedNotePaths = new Set();
+
+function normalizeNoteAuthPath(filePath) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return '';
+  let resolved = path.resolve(filePath);
+  try {
+    resolved = fsSync.realpathSync(resolved);
+  } catch (_) {}
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function getAuthorizedFilesStorePath() {
+  return path.join(app.getPath('userData'), 'authorized-files.json');
+}
+
+function ensureAuthorizedPathsLoaded() {
+  const storePath = getAuthorizedFilesStorePath();
+  if (authorizedCachePath === storePath) return storePath;
+  authorizedCachePath = storePath;
+  authorizedNotePaths = new Set();
+  try {
+    const parsed = JSON.parse(fsSync.readFileSync(storePath, 'utf8'));
+    if (Array.isArray(parsed)) {
+      for (const entry of parsed.slice(-MAX_AUTHORIZED_PATHS)) {
+        if (typeof entry === 'string' && entry.trim()) {
+          authorizedNotePaths.add(normalizeNoteAuthPath(entry));
+        }
+      }
+    }
+  } catch (_) {}
+  return storePath;
+}
+
+function authorizeNotePath(filePath) {
+  const normalized = normalizeNoteAuthPath(filePath);
+  if (!normalized) return;
+  const storePath = ensureAuthorizedPathsLoaded();
+  authorizedNotePaths.delete(normalized);
+  authorizedNotePaths.add(normalized);
+  while (authorizedNotePaths.size > MAX_AUTHORIZED_PATHS) {
+    authorizedNotePaths.delete(authorizedNotePaths.values().next().value);
+  }
+  try {
+    fsSync.mkdirSync(path.dirname(storePath), { recursive: true });
+    fsSync.writeFileSync(storePath, JSON.stringify([...authorizedNotePaths]), 'utf8');
+  } catch (_) {}
+}
+
+function isAuthorizedNotePath(filePath) {
+  if (typeof filePath !== 'string' || !filePath.trim()) return false;
+  ensureAuthorizedPathsLoaded();
+  return authorizedNotePaths.has(normalizeNoteAuthPath(filePath));
+}
+
+function isAllowedAppUrl(targetUrl) {
+  if (typeof targetUrl !== 'string' || !targetUrl) return false;
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'file:') return false;
+    const resolved = path.resolve(fileURLToPath(parsed));
+    if (process.platform === 'win32') return resolved.toLowerCase() === APP_INDEX_PATH.toLowerCase();
+    return resolved === APP_INDEX_PATH;
+  } catch (_) {
+    return false;
+  }
+}
+
+function isTrustedSender(event) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && event && event.sender === mainWindow.webContents);
+}
 
 async function readNoteFile(filePath) {
   const fileName = path.basename(filePath);
@@ -140,7 +215,7 @@ function createWindow() {
       ],
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: true
     }
   });
@@ -162,8 +237,27 @@ function createWindow() {
     mainWindow = null;
   });
 
-  // Native right-click context menu on editable text / selections
+  // Security guards: keep this offline window locked to index.html
   const contents = mainWindow.webContents;
+  contents.on('will-navigate', (ev, url) => {
+    if (!isAllowedAppUrl(url)) ev.preventDefault();
+  });
+  contents.on('will-redirect', (ev, url) => {
+    if (!isAllowedAppUrl(url)) ev.preventDefault();
+  });
+  if (typeof contents.setWindowOpenHandler === 'function') {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  }
+  if (contents.session) {
+    if (typeof contents.session.setPermissionRequestHandler === 'function') {
+      contents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    }
+    if (typeof contents.session.setPermissionCheckHandler === 'function') {
+      contents.session.setPermissionCheckHandler(() => false);
+    }
+  }
+
+  // Native right-click context menu on editable text / selections
   contents.on('context-menu', async (_event, params) => {
     const hasSelection = Boolean(params.selectionText && params.selectionText.trim().length > 0);
     if (!params.isEditable && !hasSelection) return;
@@ -217,26 +311,26 @@ function createWindow() {
     }
   });
 
-  mainWindow.loadFile(path.join(__dirname, '..', 'index.html'));
+  mainWindow.loadFile(APP_INDEX_PATH);
 }
 
 ipcMain.on('spelling:configure', (event, config) => {
-  if (event.sender === mainWindow?.webContents) configureSpelling(event.sender.session, config);
+  if (isTrustedSender(event)) configureSpelling(event.sender.session, config);
 });
 
-ipcMain.on('window:minimize', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+ipcMain.on('window:minimize', (event) => {
+  if (isTrustedSender(event)) mainWindow.minimize();
 });
 
-ipcMain.on('window:toggleMaximize', () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+ipcMain.on('window:toggleMaximize', (event) => {
+  if (!isTrustedSender(event)) return;
   if (windowState) windowState.toggleMaximize(mainWindow);
   else if (mainWindow.isMaximized()) mainWindow.unmaximize();
   else mainWindow.maximize();
 });
 
 ipcMain.on('ui:syncPrefs', (event, prefs) => {
-  if (event.sender !== mainWindow?.webContents) return;
+  if (!isTrustedSender(event)) return;
   const next = writeUiPrefsSync(prefs);
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setBackgroundColor(next.darkMode ? '#111114' : '#f4f4f5');
@@ -244,7 +338,7 @@ ipcMain.on('ui:syncPrefs', (event, prefs) => {
 });
 
 ipcMain.on('app:bootReady', (event, payload) => {
-  if (event.sender !== mainWindow?.webContents) return;
+  if (!isTrustedSender(event)) return;
   rendererBootReady = true;
   if (payload && typeof payload === 'object') {
     const next = writeUiPrefsSync(payload);
@@ -254,16 +348,20 @@ ipcMain.on('app:bootReady', (event, payload) => {
   }
 });
 
-ipcMain.handle('window:getState', () => ({
-  isMaximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()),
-  bootReady: rendererBootReady
-}));
+ipcMain.handle('window:getState', (event) => {
+  if (!isTrustedSender(event)) return { isMaximized: false, bootReady: false };
+  return {
+    isMaximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()),
+    bootReady: rendererBootReady
+  };
+});
 
-ipcMain.on('window:close', () => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+ipcMain.on('window:close', (event) => {
+  if (isTrustedSender(event)) mainWindow.close();
 });
 
 ipcMain.handle('dialog:openFile', async (event) => {
+  if (!isTrustedSender(event)) return { canceled: true };
   const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
   const openOpts = {
     title: 'Open file in Simple Pad',
@@ -281,13 +379,23 @@ ipcMain.handle('dialog:openFile', async (event) => {
   if (res.canceled || !res.filePaths || res.filePaths.length === 0) {
     return { canceled: true };
   }
-  return readNoteFile(res.filePaths[0]);
+  const chosenPath = res.filePaths[0];
+  const fileRes = await readNoteFile(chosenPath);
+  if (fileRes && !fileRes.error) authorizeNotePath(chosenPath);
+  return fileRes;
 });
 
-ipcMain.handle('dialog:saveFile', async (event, { filePath, defaultName, content, ext }) => {
-  let targetPath = filePath || '';
+ipcMain.handle('dialog:saveFile', async (event, rawOpts) => {
+  if (!isTrustedSender(event) || !rawOpts || typeof rawOpts !== 'object' || Array.isArray(rawOpts)) {
+    return { canceled: true };
+  }
+  const { filePath, defaultName, content, ext } = rawOpts;
+  if (content !== undefined && typeof content !== 'string') {
+    return { canceled: true };
+  }
+  let targetPath = (typeof filePath === 'string' && isAuthorizedNotePath(filePath)) ? filePath : '';
   if (!targetPath) {
-    const extLower = (ext || 'md').toLowerCase();
+    const extLower = (typeof ext === 'string' ? ext : 'md').toLowerCase();
     const filterMap = {
       md: { name: 'Formatted Markdown (.md)', extensions: ['md'] },
       txt: { name: 'Plain text (.txt)', extensions: ['txt'] },
@@ -298,7 +406,7 @@ ipcMain.handle('dialog:saveFile', async (event, { filePath, defaultName, content
     const parent = BrowserWindow.fromWebContents(event.sender) || mainWindow;
     const saveOpts = {
       title: 'Save in Simple Pad',
-      defaultPath: defaultName || `note.${extLower}`,
+      defaultPath: typeof defaultName === 'string' && defaultName ? defaultName : `note.${extLower}`,
       filters: [filterMap[extLower] || filterMap.md, { name: 'All files', extensions: ['*'] }]
     };
     const res = (parent && !parent.isDestroyed())
@@ -308,6 +416,7 @@ ipcMain.handle('dialog:saveFile', async (event, { filePath, defaultName, content
       return { canceled: true };
     }
     targetPath = res.filePath;
+    authorizeNotePath(targetPath);
   }
   const savedAt = await writeNoteFile(targetPath, content || '');
   return {
@@ -318,7 +427,6 @@ ipcMain.handle('dialog:saveFile', async (event, { filePath, defaultName, content
   };
 });
 
-const fsSync = require('fs');
 const SUPPORTED_OPEN_EXTS = new Set(['.md', '.txt', '.html', '.htm', '.json']);
 let rendererOpenReady = false;
 const pendingOpenFiles = [];
@@ -347,6 +455,7 @@ async function flushPendingOpenFiles() {
   while (pendingOpenFiles.length > 0 && rendererOpenReady && mainWindow && !mainWindow.isDestroyed()) {
     const filePath = pendingOpenFiles.shift();
     const res = await readNoteFile(filePath);
+    if (res && !res.error) authorizeNotePath(filePath);
     if (mainWindow && !mainWindow.isDestroyed() && rendererOpenReady) {
       mainWindow.webContents.send('file:open', res);
     }
@@ -356,7 +465,7 @@ async function flushPendingOpenFiles() {
 pendingOpenFiles.push(...extractFileArgs(process.argv));
 
 ipcMain.on('file:openReady', event => {
-  if (event.sender === mainWindow?.webContents) {
+  if (isTrustedSender(event)) {
     rendererOpenReady = true;
     flushPendingOpenFiles();
   }

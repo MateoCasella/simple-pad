@@ -262,6 +262,7 @@
       if (!match) return closeScienceAutocomplete();
 
       const query = match[1].toLowerCase();
+      if (!isValidSafeId(mathId)) return closeScienceAutocomplete();
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       const mode = widget ? parseMathWidgetState(widget).mode : 'math';
 
@@ -692,6 +693,7 @@
     }
 
     function toggleMathPreviewOnly(mathId) {
+      if (!isValidSafeId(mathId)) return;
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
@@ -703,6 +705,7 @@
     }
 
     function changeMathWidgetMode(mathId, newMode) {
+      if (!isValidSafeId(mathId)) return;
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget || !SCIENCE_DISCIPLINES[newMode]) return;
       const st = parseMathWidgetState(widget);
@@ -718,11 +721,7 @@
 
     function mountMathWidget(widget) {
       widget.classList.remove('math-find-current');
-      let mathId = widget.getAttribute('data-math-id');
-      if (!mathId) {
-        mathId = 'math-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        widget.setAttribute('data-math-id', mathId);
-      }
+      const mathId = ensureSafeWidgetId(widget, 'data-math-id', 'math');
       widget.setAttribute('contenteditable', 'false');
       const st = parseMathWidgetState(widget);
       const cfg = SCIENCE_DISCIPLINES[st.mode] || SCIENCE_DISCIPLINES.math;
@@ -838,6 +837,7 @@
     }
 
     function insertMathSymbol(mathId, symStr) {
+      if (!isValidSafeId(mathId)) return;
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const ta = widget.querySelector('textarea.math-input-layer');
@@ -852,6 +852,7 @@
     }
 
     function copyMathWidgetContent(mathId) {
+      if (!isValidSafeId(mathId)) return;
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
@@ -863,6 +864,7 @@
     }
 
     function removeMathWidget(mathId) {
+      if (!isValidSafeId(mathId)) return;
       const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       widget.remove();

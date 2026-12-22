@@ -21,8 +21,9 @@ A lightweight, 100% offline technical notepad (`v1.3.5`). It combines the speed 
   - Shared engine supporting nested fractions, roots, limits, integrals, summations, matrices, vectors (`\vec{F}`), formulas and ions (`\ce{H2SO4}`, `\ce{SO4^2-}`), chemical equilibrium (`\rightleftharpoons`), isotopes (`\iso{14}{6}{C}`), autocomplete with `\`, preview-only toggle, and a copyable reference guide via `?`.
 - **Built-in Diagram Canvas & Interactive Tables**:
   - Supports **live spellcheck and autocorrect** across the sheet, table cells, and diagram shapes, and resizes shapes with internal rich-text formatting, free text, directional/cardinal connectors (`→`, `↔`, `—`), and editable tables with keyboard navigation (`Tab` / `Alt+Arrows`).
-- **File Sync Status, Version History & Multi-Window Persistence**:
+- **File Sync Status, Version History, Security & Multi-Window Persistence**:
   - File-linked tabs display a pending-changes indicator dot and show the last saved timestamp (or unverified disk state for restored sessions) in the status bar, backed by atomic disk writes in Electron. Opening `.txt`, `.md`, `.html`, or `.json` files via OS *"Open with"* or command-line arguments launches directly into the app (forwarding paths to an active single instance). Unedited copies of the same file follow newer saves across tabs and windows, while edited copies prompt before overwriting newer disk writes.
+  - **Hardened offline runtime:** Strict `Content-Security-Policy`, Electron renderer `sandbox: true` with navigation/popup/permission guards, IPC sender validation, persistent authorized-path allowlist for silent file saves, and strict HTML/widget sanitization on paste, drop, import, and rendering.
   - **Local Version History** (`File → Version History`, powered by `IndexedDB`): keeps up to 20 snapshots per note for 30 days (16 MiB shared limit) with manual snapshots and non-destructive **Restore as copy** into a new unlinked tab.
   - Concurrent multi-window session merging and persistent 15-day Recycle Bin.
 - **3-Mode Spellcheck & Custom Dictionary**:

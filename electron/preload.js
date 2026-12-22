@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
+const argv = Array.isArray(process.argv) ? process.argv : [];
 const versionPrefix = '--simple-pad-version=';
-const versionArgument = process.argv.find(arg => arg.startsWith(versionPrefix));
+const versionArgument = argv.find(arg => arg.startsWith(versionPrefix));
 
 contextBridge.exposeInMainWorld('simplePadDesktop', {
   isDesktop: true,
@@ -20,8 +21,8 @@ contextBridge.exposeInMainWorld('simplePadDesktop', {
   onWindowStateChange: callback => {
     ipcRenderer.on('window:state', (_event, state) => callback(state));
   },
-  initialDarkMode: process.argv.includes('--simple-pad-dark=1'),
-  initialLang: process.argv.includes('--simple-pad-lang=en') ? 'en' : 'es',
+  initialDarkMode: argv.includes('--simple-pad-dark=1'),
+  initialLang: argv.includes('--simple-pad-lang=en') ? 'en' : 'es',
   syncUiPrefs: prefs => ipcRenderer.send('ui:syncPrefs', prefs),
   notifyBootReady: payload => ipcRenderer.send('app:bootReady', payload)
 });

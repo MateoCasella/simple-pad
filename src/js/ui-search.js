@@ -166,12 +166,21 @@
               visit(block);
             } else if (node.matches('.table-widget')) {
               const {headers, rows} = parseTableState(node);
-              for (const cell of [...headers, ...rows.flat()]) { block.innerHTML = cell; visit(block); }
+              for (const cell of [...headers, ...rows.flat()]) {
+                const tmpl = document.createElement('template');
+                tmpl.innerHTML = cell;
+                visit(tmpl.content);
+              }
             } else {
               for (const shape of parseDiagramState(node).shapes) {
-                if (typeof shape.html === 'string') block.innerHTML = shape.html;
-                else block.textContent = shape.text || '';
-                visit(block);
+                if (typeof shape.html === 'string') {
+                  const tmpl = document.createElement('template');
+                  tmpl.innerHTML = shape.html;
+                  visit(tmpl.content);
+                } else {
+                  block.textContent = shape.text || '';
+                  visit(block);
+                }
               }
             }
           }
@@ -226,9 +235,9 @@
       if (query.trim()) {
         const regex = new RegExp(literalSearchPattern(query), appState.globalSearchCase ? 'g' : 'gi');
         for (const tab of appState.tabs) {
-          const root = document.createElement('div');
-          root.innerHTML = tab.html || '';
-          const hits = collectSearchMatches(root, regex);
+          const tmpl = document.createElement('template');
+          tmpl.innerHTML = tab.html || '';
+          const hits = collectSearchMatches(tmpl.content, regex);
           if (!hits.length) continue;
           total += hits.length;
           files++;

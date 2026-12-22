@@ -7,7 +7,10 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.headers) && Array.isArray(parsed.rows)) {
-            return parsed;
+            return {
+              headers: parsed.headers.map(h => typeof h === 'string' ? h : ''),
+              rows: parsed.rows.filter(Array.isArray).map(row => row.map(c => typeof c === 'string' ? c : ''))
+            };
           }
         }
       } catch (e) {}
@@ -40,11 +43,7 @@
     }
 
     function mountTableWidget(widget) {
-      let tblId = widget.getAttribute('data-table-id');
-      if (!tblId) {
-        tblId = 'tbl-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        widget.setAttribute('data-table-id', tblId);
-      }
+      const tblId = ensureSafeWidgetId(widget, 'data-table-id', 'tbl');
       widget.setAttribute('contenteditable', 'false');
       widget.onclick = (ev) => {
         if (ev.target === widget) {
@@ -65,6 +64,13 @@
         }
       };
       const st = parseTableState(widget);
+      const cleanHeaders = st.headers.map(h => sanitizeRichHtml(h, 'cell'));
+      const cleanRows = st.rows.map(row => row.map(c => sanitizeRichHtml(c, 'cell')));
+      if (JSON.stringify(cleanHeaders) !== JSON.stringify(st.headers) || JSON.stringify(cleanRows) !== JSON.stringify(st.rows)) {
+        st.headers = cleanHeaders;
+        st.rows = cleanRows;
+        widget.setAttribute('data-state', JSON.stringify(st));
+      }
       const cellSpell = (typeof shouldUseNativeSpellcheck === 'function'
         ? shouldUseNativeSpellcheck()
         : (typeof appState !== 'undefined' && appState.spellingMode !== 'off' && (!!window.simplePadDesktop?.isDesktop || !window.CSS?.highlights)))
@@ -123,11 +129,13 @@
     }
 
     function handleTableCellInput(tblId) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (widget) saveTableStateFromDOM(widget);
     }
 
     function focusTableCell(tblId, rowIdx, colIdx) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       let targetCell = null;
@@ -155,6 +163,7 @@
     }
 
     function handleTableCellKeyDown(e, tblId, rowIdx, colIdx) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       const st = parseTableState(widget);
@@ -218,6 +227,7 @@
     }
 
     function addRowToTableWidget(tblId) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
@@ -232,6 +242,7 @@
     }
 
     function removeRowFromTableWidget(tblId, explicitRowIdx) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
@@ -256,6 +267,7 @@
     }
 
     function addColumnToTableWidget(tblId) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
@@ -270,6 +282,7 @@
     }
 
     function removeColumnFromTableWidget(tblId, explicitColIdx) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
@@ -299,17 +312,14 @@
     }
 
     function formatTablePlainText(st) {
-      const stripHtml = (raw) => {
-        const d = document.createElement('div');
-        d.innerHTML = raw || '';
-        return (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim();
-      };
+      const stripHtml = (raw) => extractSafePlainTextFromHtml(raw || '', true).replace(/\s+/g, ' ').trim();
       const headerLine = (st.headers || []).map(stripHtml).join('\t');
       const rowLines = (st.rows || []).map(r => r.map(stripHtml).join('\t'));
       return [headerLine, ...rowLines].join('\n');
     }
 
     function copyTableWidget(tblId, btnEl) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
@@ -358,6 +368,7 @@
     }
 
     function removeTableWidget(tblId) {
+      if (!isValidSafeId(tblId)) return;
       const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       widget.remove();
@@ -488,7 +499,7 @@
           const parsed = JSON.parse(raw);
           if (parsed && typeof parsed.code === 'string') {
             return {
-              lang: parsed.lang || 'javascript',
+              lang: (typeof parsed.lang === 'string' && Object.hasOwn(LANGUAGE_LABELS, parsed.lang)) ? parsed.lang : 'javascript',
               code: parsed.code
             };
           }
@@ -509,11 +520,7 @@
     }
 
     function mountCodeWidget(widget) {
-      let codeId = widget.getAttribute('data-code-id');
-      if (!codeId) {
-        codeId = 'code-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        widget.setAttribute('data-code-id', codeId);
-      }
+      const codeId = ensureSafeWidgetId(widget, 'data-code-id', 'code');
       widget.setAttribute('contenteditable', 'false');
       const st = parseCodeWidgetState(widget);
 
@@ -532,7 +539,7 @@
             <div class="widget-dropdown-wrap relative">
               <button type="button" onmousedown="event.preventDefault(); event.stopPropagation();" onclick="event.stopPropagation(); toggleWidgetDropdown('${langMenuId}', this)" aria-label="Lenguaje del bloque de código" class="widget-dropdown-btn menu-trigger flex items-center gap-1.5 px-2 py-0.5 rounded bg-white/80 dark:bg-zinc-800 border border-slate-300/80 dark:border-zinc-700 text-slate-700 dark:text-zinc-200 font-semibold text-[11px] hover:bg-white dark:hover:bg-zinc-700 transition">
                 <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg>
-                <span>${LANGUAGE_LABELS[st.lang] || st.lang}</span>
+                <span>${escapeHtml(LANGUAGE_LABELS[st.lang] || 'JavaScript')}</span>
                 <svg class="w-3 h-3 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"></path></svg>
               </button>
               <div id="${langMenuId}" class="widget-dropdown-menu dropdown-panel hidden absolute left-0 mt-1 w-40 rounded-md bg-white dark:bg-zinc-900 shadow-xl border border-slate-200 dark:border-zinc-700 py-1 z-50">
@@ -579,6 +586,7 @@
     }
 
     function handleCodeWidgetInput(codeId, textareaEl) {
+      if (!isValidSafeId(codeId)) return;
       const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
@@ -594,6 +602,7 @@
     }
 
     function changeCodeWidgetLang(codeId, newLang) {
+      if (!isValidSafeId(codeId) || !Object.hasOwn(LANGUAGE_LABELS, newLang)) return;
       const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
@@ -612,6 +621,7 @@
     }
 
     function copyCodeWidgetContent(codeId) {
+      if (!isValidSafeId(codeId)) return;
       const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
@@ -623,6 +633,7 @@
     }
 
     function removeCodeWidget(codeId) {
+      if (!isValidSafeId(codeId)) return;
       const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       widget.remove();

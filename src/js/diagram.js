@@ -28,12 +28,7 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.shapes) && Array.isArray(parsed.connectors)) {
-            return {
-              canvasW: Number(parsed.canvasW) > 0 ? Number(parsed.canvasW) : 660,
-              canvasH: Number(parsed.canvasH) > 0 ? Number(parsed.canvasH) : 300,
-              shapes: parsed.shapes,
-              connectors: parsed.connectors
-            };
+            return sanitizeDiagramStateObject(parsed);
           }
         }
       } catch (e) {}
@@ -112,9 +107,10 @@
       const svg = widget.querySelector('svg.diagram-svg-layer');
       if (!svg) return;
       const diagId = widget.getAttribute('data-diagram-id');
+      if (!isValidSafeId(diagId)) return;
       const rt = getDiagramRuntime(diagId);
       const paneSuffix = widget.closest('#splitSheetEditor') ? '-s' : '-l';
-      const markerId = `arrow-${diagId}${paneSuffix}`;
+      const markerId = `arrow-${escapeHtmlAttr(diagId)}${paneSuffix}`;
 
       let svgHtml = `
         <defs>
@@ -125,6 +121,7 @@
       `;
 
       stateObj.connectors.forEach(conn => {
+        if (!conn || !isValidSafeId(conn.id)) return;
         const fromShape = stateObj.shapes.find(s => s.id === conn.from);
         const toShape = stateObj.shapes.find(s => s.id === conn.to);
         if (!fromShape || !toShape) return;
@@ -137,7 +134,7 @@
         const p1 = computeBoundaryPoint(fromShape, centerTo);
         const p2 = computeBoundaryPoint(toShape, centerFrom);
         const isSelected = rt.selectedConnectorId === conn.id;
-        const cType = conn.type || 'arrow';
+        const cType = ALLOWED_CONNECTOR_TYPES.has(conn.type) ? conn.type : 'arrow';
 
         let markerAttrs = '';
         if (cType === 'arrow') {
@@ -171,7 +168,7 @@
         }
 
         svgHtml += `
-          <g class="diagram-connector-group ${isSelected ? 'connector-selected' : ''}" data-conn-id="${conn.id}" data-conn-type="${cType}" onmousedown="selectDiagramConnector(event, '${diagId}', '${conn.id}')" oncontextmenu="openDiagramContextMenu(event, '${diagId}', 'connector', '${conn.id}')">
+          <g class="diagram-connector-group ${isSelected ? 'connector-selected' : ''}" data-conn-id="${escapeHtmlAttr(conn.id)}" data-conn-type="${escapeHtmlAttr(cType)}">
             <line class="diagram-connector-hit" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" />
             <line class="diagram-connector-line" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" ${markerAttrs} />
             ${cardHtml}
@@ -180,6 +177,11 @@
       });
 
       svg.innerHTML = svgHtml;
+      svg.querySelectorAll('.diagram-connector-group').forEach(group => {
+        const connId = group.dataset.connId;
+        group.addEventListener('mousedown', ev => selectDiagramConnector(ev, diagId, connId));
+        group.addEventListener('contextmenu', ev => openDiagramContextMenu(ev, diagId, 'connector', connId));
+      });
     }
 
     function setActiveDiagramFocus(diagId) {
@@ -252,9 +254,8 @@
       const shapeMap = {};
       const lines = ['[Pizarra de Diagramas]'];
       stateObj.shapes.forEach(s => {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = s.html !== undefined ? s.html : (s.text || '');
-        const clean = (tmp.innerText || tmp.textContent || '').replace(/\s+/g, ' ').trim() || s.type;
+        const raw = s.html !== undefined ? s.html : (s.text || '');
+        const clean = extractSafePlainTextFromHtml(raw, true).replace(/\s+/g, ' ').trim() || s.type;
         shapeMap[s.id] = clean;
         lines.push(`• (${s.type}) ${clean}`);
       });
@@ -421,11 +422,7 @@
     }
 
     function mountDiagramWidget(widget) {
-      let diagId = widget.getAttribute('data-diagram-id');
-      if (!diagId) {
-        diagId = 'diag-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        widget.setAttribute('data-diagram-id', diagId);
-      }
+      const diagId = ensureSafeWidgetId(widget, 'data-diagram-id', 'diag');
       widget.setAttribute('contenteditable', 'false');
       widget.setAttribute('tabindex', '-1');
 
@@ -562,7 +559,7 @@
         textEl.setAttribute('contenteditable', rt.editingShapeId === sh.id ? 'true' : 'false');
         textEl.setAttribute('spellcheck', useSpell);
         textEl.setAttribute('data-placeholder', sh.type === 'text' ? 'Texto...' : 'Doble clic...');
-        textEl.innerHTML = sh.html !== undefined ? sh.html : escapeHtml(sh.text || '');
+        textEl.innerHTML = sh.html !== undefined ? sanitizeRichHtml(sh.html, 'shape') : escapeHtml(sh.text || '');
 
         textEl.onmouseup = () => saveCurrentSelection();
         textEl.onkeyup = () => saveCurrentSelection();
@@ -604,7 +601,7 @@
           const currentState = parseDiagramState(widget);
           const targetShape = currentState.shapes.find(item => item.id === sh.id);
           if (targetShape) {
-            targetShape.html = textEl.innerHTML;
+            targetShape.html = sanitizeRichHtml(textEl.innerHTML, 'shape');
             targetShape.text = textEl.innerText;
             saveDiagramState(widget, currentState);
             scheduleHistorySnapshot(getActiveTab().id, false);
@@ -1043,6 +1040,7 @@
     function openDiagramContextMenu(ev, diagId, targetType, targetId) {
       ev.preventDefault();
       ev.stopPropagation();
+      if (!isValidSafeId(diagId)) return;
       closeAllMenus();
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
@@ -1052,8 +1050,10 @@
 
       const canvasEl = widget.querySelector('.diagram-canvas');
       const rect = canvasEl ? canvasEl.getBoundingClientRect() : { left: 0, top: 0 };
-      const canvasX = Math.max(10, Math.round(ev.clientX - rect.left));
-      const canvasY = Math.max(10, Math.round(ev.clientY - rect.top));
+      const rawX = Math.round(ev.clientX - rect.left);
+      const rawY = Math.round(ev.clientY - rect.top);
+      const canvasX = Number.isFinite(rawX) ? Math.max(10, rawX) : 10;
+      const canvasY = Number.isFinite(rawY) ? Math.max(10, rawY) : 10;
 
       if (targetType === 'shape' && targetId) {
         rt.selectedShapeId = targetId;
@@ -1181,7 +1181,7 @@
         const definition = CONNECTOR_TYPES.find(c => c.id === (item.type || 'arrow'));
         text.textContent = definition?.label || 'Conexión';
       } else {
-        text.innerHTML = item.html ?? escapeHtml(item.text || '');
+        text.textContent = extractSafePlainTextFromHtml(item.html ?? escapeHtml(item.text || ''), false);
       }
       Promise.resolve(writeTextToSystemClipboard(text.textContent.trim())).catch(() => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
