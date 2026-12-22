@@ -193,7 +193,7 @@ namespace SimplePadSetup {
             using (var key = user.CreateSubKey(EntryKey)) {
                 key.SetValue("DisplayName", "Simple Pad"); key.SetValue("DisplayVersion", BuildInfo.Version);
                 key.SetValue("DisplayIcon", app + ",0"); key.SetValue("InstallLocation", Target);
-                key.SetValue("UninstallString", uninstall); key.DeleteValue("QuietUninstallString", false);
+                key.SetValue("UninstallString", uninstall); key.SetValue("QuietUninstallString", uninstall + " /S");
                 key.SetValue("NoModify", 1); key.SetValue("NoRepair", 1); key.SetValue("EstimatedSize", (int)(size / 1024));
             }
         }

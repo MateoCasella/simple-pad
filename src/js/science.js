@@ -509,16 +509,28 @@
 
     function formatChemicalFormulaHtml(raw) {
       let c = raw;
+      const tokens = [];
+      const stash = html => {
+        const idx = tokens.length;
+        tokens.push(html);
+        return `\uE000${idx}\uE001`;
+      };
       c = c.replace(/&lt;=&gt;/g, ' ⇌ ').replace(/-&gt;/g, ' → ');
-      c = replaceBalancedCmd(c, /\^(?=\{)/g, 1, ([sup]) => `<sup>${sup}</sup>`);
-      c = c.replace(/\^(\d*[+\-])/g, '<sup>$1</sup>');
-      c = replaceBalancedCmd(c, /_(?=\{)/g, 1, ([sub]) => `<sub>${sub}</sub>`);
-      c = c.replace(/([A-Za-z\)\]])(\d+)/g, '$1<sub>$2</sub>');
+      c = replaceBalancedCmd(c, /\^(?=\{)/g, 1, ([sup]) => stash(`<sup>${sup}</sup>`));
+      c = replaceBalancedCmd(c, /_(?=\{)/g, 1, ([sub]) => stash(`<sub>${sub}</sub>`));
+      c = c.replace(/\^(\d+[+\-]?|[+\-])/g, (_, sup) => stash(`<sup>${sup}</sup>`));
+      c = c.replace(/_(\d+|[A-Za-z])/g, (_, sub) => stash(`<sub>${sub}</sub>`));
+      c = c.replace(/([A-Za-z\)\]\uE001])([+\-])(?=\s|$|[+→⇌])/g, (_, prev, chg) => `${prev}${stash(`<sup>${chg}</sup>`)}`);
+      c = c.replace(/([A-Za-z\)\]])(\d+)/g, (_, prev, num) => `${prev}${stash(`<sub>${num}</sub>`)}`);
+      c = c.replace(/\uE000(\d+)\uE001/g, (_, idx) => tokens[Number(idx)] || '');
       return `<span class="math-ce">${c}</span>`;
     }
 
+    const MAX_MATH_NESTING = 32;
+
     // Match complete groups so a root can contain a fraction, or vice versa.
-    function renderFractionsAndRoots(source) {
+    function renderFractionsAndRoots(source, depth = 0) {
+      if (depth > MAX_MATH_NESTING) return source;
       let out = '', consumed = 0;
       const commands = /\\(frac|sqrt)(?=[{[])/g;
       for (const match of source.matchAll(commands)) {
@@ -530,17 +542,29 @@
         const second = match[1] === 'frac' ? readBalancedGroup(source, first.end, '{', '}') : null;
         if (match[1] === 'frac' && !second) continue;
         out += source.slice(consumed, match.index);
-        const a = renderFractionsAndRoots(first.text);
+        const a = renderFractionsAndRoots(first.text, depth + 1);
         if (second) {
           out += '<span class="math-frac"><span class="math-frac-num">' + a + '</span><span class="math-frac-den">' +
-            renderFractionsAndRoots(second.text) + '</span></span>';
+            renderFractionsAndRoots(second.text, depth + 1) + '</span></span>';
         } else {
-          const degree = index ? '<sup style="font-size:.65em">' + renderFractionsAndRoots(index.text) + '</sup>' : '';
+          const degree = index ? '<sup style="font-size:.65em">' + renderFractionsAndRoots(index.text, depth + 1) + '</sup>' : '';
           out += '<span class="math-sqrt">' + degree + '√<span class="math-sqrt-body">' + a + '</span></span>';
         }
         consumed = second ? second.end : first.end;
       }
       return out + source.slice(consumed);
+    }
+
+    function findMathCommentIndex(source) {
+      let depth = 0;
+      for (let i = 0; i < source.length - 1; i++) {
+        const ch = source[i];
+        if (ch === '\\') { i++; continue; }
+        if (ch === '{') depth++;
+        else if (ch === '}') depth = Math.max(0, depth - 1);
+        else if (depth === 0 && ch === '/' && source[i + 1] === '/') return i;
+      }
+      return -1;
     }
 
     function renderBigOperators(source) {
@@ -581,103 +605,117 @@
     }
 
     function formatMathExpressionHtml(rawLine, mode = 'math') {
-      let s = escapeHtml((rawLine || '').trim());
-      if (!s) return '<span class="text-slate-400 text-xs font-mono">Escribí una ecuación o desarrollo...</span>';
+      try {
+        let s = escapeHtml((rawLine || '').trim());
+        if (!s) return '<span class="text-slate-400 text-xs font-mono">Escribí una ecuación o desarrollo...</span>';
 
-      let annotation = '';
-      const commentIdx = s.indexOf('//');
-      if (commentIdx !== -1) {
-        annotation = s.slice(commentIdx + 2).trim();
-        s = s.slice(0, commentIdx).trim();
+        let annotation = '';
+        const commentIdx = findMathCommentIndex(s);
+        if (commentIdx !== -1) {
+          annotation = s.slice(commentIdx + 2).trim();
+          s = s.slice(0, commentIdx).trim();
+        }
+
+        // Matrices first at depth 0 so commas/semicolons in inner expressions stay intact.
+        s = replaceBalancedCmd(s, /\\matrix(?=\{)/g, 1, ([body]) => {
+          const rows = splitAtDepthZero(body, ';').map(r => splitAtDepthZero(r, ',').map(c => c.trim()));
+          const cols = Math.max(1, ...rows.map(r => r.length));
+          const cells = rows.flatMap(r => {
+            const padded = [...r];
+            while (padded.length < cols) padded.push('');
+            return padded.map(c => `<span>${c}</span>`);
+          }).join('');
+          return `<span class="math-matrix"><span class="math-matrix-grid" style="grid-template-columns: repeat(${cols}, auto);">${cells}</span></span>`;
+        });
+
+        // Chemical formulas: \ce{...} (protected from later math symbol/subscript passes)
+        const ceTokens = [];
+        s = replaceBalancedCmd(s, /\\ce(?=\{)/g, 1, ([body]) => {
+          const idx = ceTokens.length;
+          ceTokens.push(formatChemicalFormulaHtml(body));
+          return `\uE010${idx}\uE011`;
+        });
+
+        // Isotopes / nuclides: \iso{A}{Z}{X}
+        s = replaceBalancedCmd(s, /\\iso(?=\{)/g, 3, ([a, z, x]) =>
+          `<span class="math-iso"><span class="math-iso-nums"><span>${a}</span><span>${z}</span></span><span>${x}</span></span>`
+        );
+
+        // Stacked reaction arrows: \xrightarrow{top} and \xrightleftharpoons{top}{bot}
+        s = replaceBalancedCmd(s, /\\xrightleftharpoons(?=\{)/g, 2, ([top, bot]) =>
+          `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⇌</span><span class="math-rxn-bot">${bot}</span></span>`
+        );
+        s = replaceBalancedCmd(s, /\\xrightarrow(?=\{)/g, 1, ([top]) =>
+          `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⟶</span></span>`
+        );
+
+        // Chemical bonds: \bond{-}, \bond{=}, \bond{#}
+        s = s.replace(/\\bond\{([\-=#])\}/g, (_, b) => b === '=' ? '═' : (b === '#' ? '≡' : '—'));
+
+        // Physics accents: \vec{F}, \hat{i}, \bar{v}, \overline{x}, \dot{x}, \ddot{x}
+        s = replaceBalancedCmd(s, /\\(vec|hat|bar|overline|ddot|dot)(?=\{)/g, 1, ([body], m) => {
+          const cmd = m[1];
+          if (cmd === 'vec') return `<span class="math-vec">${body}</span>`;
+          if (cmd === 'hat') return `<span class="math-hat">${body}</span>`;
+          if (cmd === 'ddot') return `<span class="math-dot" data-dot="¨">${body}</span>`;
+          if (cmd === 'dot') return `<span class="math-dot" data-dot="·">${body}</span>`;
+          return `<span class="math-bar">${body}</span>`;
+        });
+
+        s = renderFractionsAndRoots(s, 0);
+
+        // Stacked big operators: \sum_{a}^{b}, \prod_{a}^{b}, \int_{a}^{b}, \lim_{a}
+        s = renderBigOperators(s);
+        s = replaceBalancedCmd(s, /\\lim_(?=\{)/g, 1, ([sub]) =>
+          `<span class="math-bigop"><span class="math-lim-sym">lim</span><span class="math-bigop-sub">${sub}</span></span>`
+        );
+
+        // Blackboard bold sets: \mathbb{R}, \mathbb{N}, \mathbb{Z}, \mathbb{Q}, \mathbb{C}
+        s = s.replace(/\\mathbb\{([RNZQC])\}/g, (_, ch) => ({ R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ' }[ch] || ch));
+
+        // Standard math, physics & chemistry symbols (word-boundary guarded to avoid prefix corruption)
+        const symMap = [
+          [/\\rightleftharpoons(?![A-Za-z])/g, '⇌'],
+          [/&lt;=&gt;/g, mode === 'chemistry' ? '⇌' : '⇔'],
+          [/\\iff(?![A-Za-z])/g, '⇔'],
+          [/\\uparrow(?![A-Za-z])/g, '↑'], [/\\downarrow(?![A-Za-z])/g, '↓'],
+          [/\\degC(?![A-Za-z])/g, '°C'], [/\\deg(?![A-Za-z])/g, '°'], [/\\angstrom(?![A-Za-z])/g, 'Å'], [/\\hbar(?![A-Za-z])/g, 'ℏ'],
+          [/\\ohm(?![A-Za-z])/g, 'Ω'], [/\\propto(?![A-Za-z])/g, '∝'], [/\\perp(?![A-Za-z])/g, '⊥'], [/\\parallel(?![A-Za-z])/g, '∥'], [/\\angle(?![A-Za-z])/g, '∠'],
+          [/\\sum(?![A-Za-z])/g, '∑'], [/\\prod(?![A-Za-z])/g, '∏'], [/\\int(?![A-Za-z])/g, '∫'], [/\\oint(?![A-Za-z])/g, '∮'],
+          [/\\partial(?![A-Za-z])/g, '∂'], [/\\nabla(?![A-Za-z])/g, '∇'], [/\\infty(?![A-Za-z])/g, '∞'], [/\\pm(?![A-Za-z])/g, '±'], [/\\mp(?![A-Za-z])/g, '∓'],
+          [/\\times(?![A-Za-z])/g, '×'], [/\\cdot(?![A-Za-z])/g, '·'], [/\\div(?![A-Za-z])/g, '÷'],
+          [/\\leq(?![A-Za-z])|&lt;=/g, '≤'], [/\\geq(?![A-Za-z])|&gt;=/g, '≥'], [/\\neq(?![A-Za-z])|(?<![=!])!=(?!=)/g, '≠'], [/\\approx(?![A-Za-z])/g, '≈'], [/\\equiv(?![A-Za-z])/g, '≡'], [/\\sim(?![A-Za-z])/g, '∼'],
+          [/\\Rightarrow(?![A-Za-z])|\\implies(?![A-Za-z])|=&gt;/g, '⇒'], [/\\Leftarrow(?![A-Za-z])/g, '⇐'], [/\\to(?![A-Za-z])|-&gt;/g, '→'],
+          [/\\forall(?![A-Za-z])/g, '∀'], [/\\exists(?![A-Za-z])/g, '∃'], [/\\notin(?![A-Za-z])/g, '∉'], [/\\in(?![A-Za-z])/g, '∈'],
+          [/\\subseteq(?![A-Za-z])/g, '⊆'], [/\\subset(?![A-Za-z])/g, '⊂'], [/\\cup(?![A-Za-z])/g, '∪'], [/\\cap(?![A-Za-z])/g, '∩'], [/\\emptyset(?![A-Za-z])/g, '∅'],
+          [/\\land(?![A-Za-z])/g, '∧'], [/\\lor(?![A-Za-z])/g, '∨'], [/\\neg(?![A-Za-z])/g, '¬'], [/\\therefore(?![A-Za-z])/g, '∴'],
+          [/\\alpha(?![A-Za-z])/g, 'α'], [/\\beta(?![A-Za-z])/g, 'β'], [/\\gamma(?![A-Za-z])/g, 'γ'], [/\\delta(?![A-Za-z])/g, 'δ'], [/\\epsilon(?![A-Za-z])/g, 'ε'],
+          [/\\theta(?![A-Za-z])/g, 'θ'], [/\\lambda(?![A-Za-z])/g, 'λ'], [/\\mu(?![A-Za-z])/g, 'μ'], [/\\pi(?![A-Za-z])/g, 'π'], [/\\rho(?![A-Za-z])/g, 'ρ'],
+          [/\\sigma(?![A-Za-z])/g, 'σ'], [/\\tau(?![A-Za-z])/g, 'τ'], [/\\phi(?![A-Za-z])/g, 'φ'], [/\\psi(?![A-Za-z])/g, 'ψ'], [/\\omega(?![A-Za-z])/g, 'ω'],
+          [/\\Delta(?![A-Za-z])/g, 'Δ'], [/\\Sigma(?![A-Za-z])/g, 'Σ'], [/\\Omega(?![A-Za-z])/g, 'Ω'], [/\\Pi(?![A-Za-z])/g, 'Π'], [/\\Phi(?![A-Za-z])/g, 'Φ'], [/\\Psi(?![A-Za-z])/g, 'Ψ'],
+          [/\\(sin|cos|tan|csc|sec|cot|ln|log|exp|det|lim)(?![A-Za-z])/g, '<span class="math-fn">$1</span>'],
+          [/\\[,;]/g, ' ']
+        ];
+        symMap.forEach(([rx, rep]) => { s = s.replace(rx, rep); });
+
+        // Superscripts & Subscripts (balanced braces first so nested expressions work)
+        s = replaceBalancedCmd(s, /\^(?=\{)/g, 1, ([sup]) => `<sup>${sup}</sup>`);
+        s = s.replace(/\^([+\-]?(?:\d+(?:\.\d+)?|[A-Za-z]))/g, '<sup>$1</sup>');
+        s = replaceBalancedCmd(s, /_(?=\{)/g, 1, ([sub]) => `<sub>${sub}</sub>`);
+        s = s.replace(/_([A-Za-z0-9]+)/g, '<sub>$1</sub>');
+
+        // Restore protected \ce{...} HTML spans
+        if (ceTokens.length) {
+          s = s.replace(/\uE010(\d+)\uE011/g, (_, idx) => ceTokens[Number(idx)] || '');
+        }
+
+        if (annotation) {
+          return `<span>${s}</span><span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500 italic ml-3">// ${annotation}</span>`;
+        }
+        return `<span>${s}</span>`;
+      } catch (_) {
+        return `<span>${escapeHtml(String(rawLine || ''))}</span>`;
       }
-
-      // Matrices first at depth 0 so commas/semicolons in inner expressions stay intact.
-      s = replaceBalancedCmd(s, /\\matrix(?=\{)/g, 1, ([body]) => {
-        const rows = splitAtDepthZero(body, ';').map(r => splitAtDepthZero(r, ',').map(c => c.trim()));
-        const cols = Math.max(1, ...rows.map(r => r.length));
-        const cells = rows.flatMap(r => {
-          const padded = [...r];
-          while (padded.length < cols) padded.push('');
-          return padded.map(c => `<span>${c}</span>`);
-        }).join('');
-        return `<span class="math-matrix"><span class="math-matrix-grid" style="grid-template-columns: repeat(${cols}, auto);">${cells}</span></span>`;
-      });
-
-      // Chemical formulas: \ce{...}
-      s = replaceBalancedCmd(s, /\\ce(?=\{)/g, 1, ([body]) => formatChemicalFormulaHtml(body));
-
-      // Isotopes / nuclides: \iso{A}{Z}{X}
-      s = replaceBalancedCmd(s, /\\iso(?=\{)/g, 3, ([a, z, x]) =>
-        `<span class="math-iso"><span class="math-iso-nums"><span>${a}</span><span>${z}</span></span><span>${x}</span></span>`
-      );
-
-      // Stacked reaction arrows: \xrightarrow{top} and \xrightleftharpoons{top}{bot}
-      s = replaceBalancedCmd(s, /\\xrightleftharpoons(?=\{)/g, 2, ([top, bot]) =>
-        `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⇌</span><span class="math-rxn-bot">${bot}</span></span>`
-      );
-      s = replaceBalancedCmd(s, /\\xrightarrow(?=\{)/g, 1, ([top]) =>
-        `<span class="math-rxn-arrow"><span class="math-rxn-top">${top}</span><span class="math-rxn-sym">⟶</span></span>`
-      );
-
-      // Chemical bonds: \bond{-}, \bond{=}, \bond{#}
-      s = s.replace(/\\bond\{([\-=#])\}/g, (_, b) => b === '=' ? '═' : (b === '#' ? '≡' : '—'));
-
-      // Physics accents: \vec{F}, \hat{i}, \bar{v}, \overline{x}, \dot{x}, \ddot{x}
-      s = replaceBalancedCmd(s, /\\(vec|hat|bar|overline|ddot|dot)(?=\{)/g, 1, ([body], m) => {
-        const cmd = m[1];
-        if (cmd === 'vec') return `<span class="math-vec">${body}</span>`;
-        if (cmd === 'hat') return `<span class="math-hat">${body}</span>`;
-        if (cmd === 'ddot') return `<span class="math-dot" data-dot="¨">${body}</span>`;
-        if (cmd === 'dot') return `<span class="math-dot" data-dot="·">${body}</span>`;
-        return `<span class="math-bar">${body}</span>`;
-      });
-
-      s = renderFractionsAndRoots(s);
-
-      // Stacked big operators: \sum_{a}^{b}, \prod_{a}^{b}, \int_{a}^{b}, \lim_{a}
-      s = renderBigOperators(s);
-      s = replaceBalancedCmd(s, /\\lim_(?=\{)/g, 1, ([sub]) =>
-        `<span class="math-bigop"><span class="math-lim-sym">lim</span><span class="math-bigop-sub">${sub}</span></span>`
-      );
-
-      // Blackboard bold sets: \mathbb{R}, \mathbb{N}, \mathbb{Z}, \mathbb{Q}, \mathbb{C}
-      s = s.replace(/\\mathbb\{([RNZQC])\}/g, (_, ch) => ({ R: 'ℝ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', C: 'ℂ' }[ch] || ch));
-
-      // Standard math, physics & chemistry symbols
-      const symMap = [
-        [/\\rightleftharpoons/g, '⇌'],
-        [/&lt;=&gt;/g, mode === 'chemistry' ? '⇌' : '⇔'],
-        [/\\iff/g, '⇔'],
-        [/\\uparrow/g, '↑'], [/\\downarrow/g, '↓'],
-        [/\\degC\b/g, '°C'], [/\\deg\b/g, '°'], [/\\angstrom\b/g, 'Å'], [/\\hbar\b/g, 'ℏ'],
-        [/\\ohm\b/g, 'Ω'], [/\\propto\b/g, '∝'], [/\\perp\b/g, '⊥'], [/\\parallel\b/g, '∥'], [/\\angle\b/g, '∠'],
-        [/\\sum/g, '∑'], [/\\prod/g, '∏'], [/\\int/g, '∫'], [/\\oint/g, '∮'],
-        [/\\partial/g, '∂'], [/\\nabla/g, '∇'], [/\\infty/g, '∞'], [/\\pm/g, '±'], [/\\mp/g, '∓'],
-        [/\\times/g, '×'], [/\\cdot/g, '·'], [/\\div/g, '÷'],
-        [/\\leq|&lt;=/g, '≤'], [/\\geq|&gt;=/g, '≥'], [/\\neq|!=/g, '≠'], [/\\approx/g, '≈'], [/\\equiv/g, '≡'], [/\\sim/g, '∼'],
-        [/\\Rightarrow|\\implies|=&gt;/g, '⇒'], [/\\Leftarrow/g, '⇐'], [/\\to|-&gt;/g, '→'],
-        [/\\forall/g, '∀'], [/\\exists/g, '∃'], [/\\notin/g, '∉'], [/\\in\b/g, '∈'],
-        [/\\subseteq/g, '⊆'], [/\\subset/g, '⊂'], [/\\cup/g, '∪'], [/\\cap/g, '∩'], [/\\emptyset/g, '∅'],
-        [/\\land/g, '∧'], [/\\lor/g, '∨'], [/\\neg/g, '¬'], [/\\therefore/g, '∴'],
-        [/\\alpha/g, 'α'], [/\\beta/g, 'β'], [/\\gamma/g, 'γ'], [/\\delta/g, 'δ'], [/\\epsilon/g, 'ε'],
-        [/\\theta/g, 'θ'], [/\\lambda/g, 'λ'], [/\\mu/g, 'μ'], [/\\pi/g, 'π'], [/\\rho/g, 'ρ'],
-        [/\\sigma/g, 'σ'], [/\\tau/g, 'τ'], [/\\phi/g, 'φ'], [/\\psi/g, 'ψ'], [/\\omega/g, 'ω'],
-        [/\\Delta/g, 'Δ'], [/\\Sigma/g, 'Σ'], [/\\Omega/g, 'Ω'], [/\\Pi/g, 'Π'], [/\\Phi/g, 'Φ'], [/\\Psi/g, 'Ψ'],
-        [/\\(sin|cos|tan|csc|sec|cot|ln|log|exp|det|lim)\b/g, '<span class="math-fn">$1</span>'],
-        [/\\[,;]/g, ' ']
-      ];
-      symMap.forEach(([rx, rep]) => { s = s.replace(rx, rep); });
-
-      // Superscripts & Subscripts (balanced braces first so nested expressions work)
-      s = replaceBalancedCmd(s, /\^(?=\{)/g, 1, ([sup]) => `<sup>${sup}</sup>`);
-      s = s.replace(/\^([+\-]?(?:\d+(?:\.\d+)?|[A-Za-z]))/g, '<sup>$1</sup>');
-      s = replaceBalancedCmd(s, /_(?=\{)/g, 1, ([sub]) => `<sub>${sub}</sub>`);
-      s = s.replace(/_([A-Za-z0-9]+)/g, '<sub>$1</sub>');
-
-      if (annotation) {
-        return `<span>${s}</span><span class="text-[11px] font-mono text-slate-400 dark:text-zinc-500 italic ml-3">// ${annotation}</span>`;
-      }
-      return `<span>${s}</span>`;
     }
 
     function renderMathPreviewHtml(exprText, mode = 'math') {

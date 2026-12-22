@@ -256,4 +256,36 @@ module.exports = async ({run, key, reload}) => {
     return { visibleWithHighlight, hiddenAfterClear };
   });
   assert.deepEqual(persistentMathHl, { visibleWithHighlight: 'block', hiddenAfterClear: 'none' });
+
+  // BUG-28: runGlobalSearch y convertTabHtmlToMarkdown parsean HTML de forma inerte
+  const inertRes = await run(() => {
+    window.__xss_gs = 0;
+    window.__xss_md = 0;
+    appState.tabs.push({ id: 'tab-xss-test', title: 'xss.md', html: '<div>aguja <img src=x onerror="window.__xss_gs=1"></div>' });
+    globalSearchInput.value = 'aguja';
+    runGlobalSearch();
+    convertTabHtmlToMarkdown('<div><img src=x onerror="window.__xss_md=1"></div>', null);
+    appState.tabs = appState.tabs.filter(t => t.id !== 'tab-xss-test');
+    return { gs: window.__xss_gs, md: window.__xss_md };
+  });
+  assert.deepEqual(inertRes, { gs: 0, md: 0 }, 'BUG-28');
+
+  // BUG-29: regex con backtracking catastrófico responde Err sin bloquear
+  const redosRes = await run(() => {
+    createNewTab();
+    liveSheetEditor.textContent = 'a'.repeat(28) + '!';
+    handleLiveSheetInput();
+    toggleFindReplaceBar(true, false);
+    if (!appState.findUseRegex) toggleFindOption('regex');
+    findInput.value = '(a+)+$';
+    const t0 = performance.now();
+    runFindPreview();
+    const elapsed = performance.now() - t0;
+    const counter = findMatchCounter.textContent;
+    toggleFindOption('regex');
+    toggleFindReplaceBar(false);
+    return { counter, elapsed };
+  });
+  assert.equal(redosRes.counter, 'Err', 'BUG-29 counter');
+  assert.ok(redosRes.elapsed < 200, `BUG-29 elapsed ${redosRes.elapsed}ms`);
 };

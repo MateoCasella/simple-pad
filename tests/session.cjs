@@ -527,5 +527,86 @@ module.exports = async function testSession({ run, reload, key }) {
     { ext: 'md', defaultName: 'Sin título 1.md' },
     { ext: 'md', defaultName: 'Sin título 1.md' }
   ]);
+
+  // BUG-30..34: i18n en splitSheetEditor, historial por pestaña, preferencias remotas + verifySessionWrite, duplicado con IDs únicos y cierre de splitTabId
+  const sessionAlta = await run(async () => {
+    // BUG-30
+    createNewTab();
+    const splitEd = document.getElementById('splitSheetEditor');
+    const tId = getActiveTab().id;
+    toggleSplitView(true);
+    selectSplitTab(tId);
+    splitEd.innerHTML = '<div>Ver</div><div>Tabla</div><div>Grande</div><div>All</div>';
+    handleLiveSheetInput(true);
+    applyLanguage('en');
+    const enHtml = splitEd.innerHTML;
+    applyLanguage('es');
+    const esHtml = splitEd.innerHTML;
+    const i18nClean = !enHtml.includes('View') && !enHtml.includes('data-i18n-es') && esHtml.includes('All') && !esHtml.includes('Todos');
+
+    // BUG-31
+    createNewTab();
+    const tempId = getActiveTab().id;
+    const otherTab = appState.tabs.find(t => t.id !== tempId);
+    const otherBefore = otherTab.html;
+    scheduleHistorySnapshot(otherTab.id, true);
+    const otherCorrupted = otherTab.html !== otherBefore;
+    scheduleHistorySnapshot(tempId, false);
+    closeTabById(tempId);
+    const historyCleaned = !pendingHistory.has(tempId) && !(tempId in tabHistory);
+
+    // BUG-32
+    const base = structuredClone(getSessionSnapshot());
+    const local = structuredClone(base);
+    const remote = structuredClone(base);
+    remote.lang = 'en';
+    remote.darkMode = true;
+    remote.zoomPercent = 130;
+    const rev = sessionRevision = Math.max(Date.now(), sessionRevision + 1);
+    commitSessionChanges(base, local, remote, rev);
+    const prefsApplied = appState.lang === 'en' && appState.darkMode === true && appState.zoomPercent === 130 &&
+      document.documentElement.classList.contains('dark');
+    // Restaurar preferencias
+    appState.lang = 'es'; appState.darkMode = false; appState.zoomPercent = 100;
+    applyLanguage('es'); applyTheme(); applyVisualPreferences();
+    // verifySessionWrite no debe pisar edición sin volcar
+    const ed = document.getElementById('liveSheetEditor');
+    const vBase = structuredClone(getSessionSnapshot());
+    const vLocal = structuredClone(vBase);
+    ed.innerHTML = '<div>v2_UNFLUSHED</div>';
+    const vStored = structuredClone(vBase);
+    vStored._writers = { other: Date.now() };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(vStored));
+    await verifySessionWrite({ base: vBase, local: vLocal, revision: sessionRevision });
+    const keptUnflushed = ed.innerHTML.includes('v2_UNFLUSHED');
+
+    // BUG-33: duplicateTabById regenera IDs de widgets
+    ed.innerHTML = '<div class="diagram-widget" contenteditable="false" data-diagram-id="diag-orig" data-state=\'{"canvasW":300,"canvasH":160,"shapes":[],"connectors":[]}\'></div>' +
+      '<div class="table-widget" contenteditable="false" data-table-id="tbl-orig" data-state=\'{"headers":["A"],"rows":[["1"]]}\'></div>';
+    handleLiveSheetInput(true);
+    const origTab = getActiveTab();
+    const dupTab = duplicateTabById(origTab.id);
+    const uniqueWidgetIds = !dupTab.html.includes('diag-orig') && !dupTab.html.includes('tbl-orig');
+
+    // BUG-34: cerrar splitTabId limpia editingSplitPane, activeDiagramId y splitTabId
+    toggleSplitView(true);
+    selectSplitTab(dupTab.id);
+    appState.activeDiagramId = 'diag-stale';
+    appState.activeShapeContext = { diagId: 'diag-stale' };
+    closeTabById(dupTab.id);
+    const splitCleaned = appState.splitTabId !== dupTab.id && editingSplitPane === false &&
+      appState.activeDiagramId === null && appState.activeShapeContext === null;
+    toggleSplitView(false);
+    return { i18nClean, otherCorrupted, historyCleaned, prefsApplied, keptUnflushed, uniqueWidgetIds, splitCleaned };
+  });
+  assert.deepEqual(sessionAlta, {
+    i18nClean: true,
+    otherCorrupted: false,
+    historyCleaned: true,
+    prefsApplied: true,
+    keptUnflushed: true,
+    uniqueWidgetIds: true,
+    splitCleaned: true
+  }, 'Regresiones Severidad Alta en session/i18n/tabs');
 };
 

@@ -27,6 +27,8 @@
     }
 
     function selectSplitTab(tabId) {
+      closeCommandPalette();
+      closeWordAutocomplete();
       appState.splitTabId = tabId;
       selectEditingPane(true);
       appState.savedRange = null;
@@ -202,11 +204,20 @@
       return query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
+    let lastSearchTimedOut = false;
+
     function collectSearchMatches(root, regex) {
+      lastSearchTimedOut = false;
       if (!root || !regex) return [];
       const matches = [];
-      collectSearchLines(root).forEach((line, lineIndex) => {
+      const deadline = (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now()) + 50;
+      const now = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
+      const lines = collectSearchLines(root);
+      for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+        if (now() > deadline) { lastSearchTimedOut = true; return []; }
+        const line = lines[lineIndex];
         for (const match of line.text.matchAll(regex)) {
+          if (now() > deadline) { lastSearchTimedOut = true; return []; }
           const start = match.index, end = start + match[0].length;
           const segments = start === end
             ? [line.segments.find(s => s.start <= start && start <= s.end)].filter(Boolean)
@@ -218,7 +229,7 @@
           }));
           if (parts.length) matches.push({ parts, line: line.text, lineIndex, start, end });
         }
-      });
+      }
       return matches;
     }
 
@@ -402,10 +413,76 @@
       runFindPreview();
     }
 
+    function readQuantifierRepeat(pattern, pos) {
+      const ch = pattern[pos];
+      if (ch === '+' || ch === '*') return { repeated: true, next: pos + 1 + (pattern[pos + 1] === '?' ? 1 : 0) };
+      if (ch === '{') {
+        const m = pattern.slice(pos).match(/^\{(\d+)(,(\d*))?\}/);
+        if (m) {
+          const min = Number(m[1]);
+          const hasComma = Boolean(m[2]);
+          const max = m[3] ? Number(m[3]) : (hasComma ? Infinity : min);
+          if (max >= 2 || hasComma) {
+            return { repeated: true, next: pos + m[0].length + (pattern[pos + m[0].length] === '?' ? 1 : 0) };
+          }
+        }
+      }
+      return { repeated: false, next: pos };
+    }
+
+    function hasCatastrophicBacktracking(pattern) {
+      const stack = [];
+      let inClass = false;
+      for (let i = 0; i < pattern.length; i++) {
+        const ch = pattern[i];
+        if (ch === '\\') { i++; continue; }
+        if (inClass) {
+          if (ch === ']') inClass = false;
+          continue;
+        }
+        if (ch === '[') { inClass = true; continue; }
+        if (ch === '(') {
+          let next = i + 1;
+          if (pattern[next] === '?' && (pattern[next + 1] === ':' || pattern[next + 1] === '=' || pattern[next + 1] === '!')) {
+            next += 2;
+          }
+          stack.push({ hasRepeat: false, hasAlt: false, altHasRepeat: false, hasOverlapAlt: false, start: next });
+          i = next - 1;
+          continue;
+        }
+        if (ch === '|') {
+          if (stack.length) {
+            const top = stack[stack.length - 1];
+            top.hasAlt = true;
+            top.hasOverlapAlt = true;
+          }
+          continue;
+        }
+        if (ch === ')') {
+          const group = stack.pop();
+          if (!group) continue;
+          const q = readQuantifierRepeat(pattern, i + 1);
+          if (q.repeated) {
+            if (group.hasRepeat || group.hasAlt) return true;
+            if (stack.length) stack[stack.length - 1].hasRepeat = true;
+          } else if (group.hasRepeat && stack.length) {
+            stack[stack.length - 1].hasRepeat = true;
+          }
+          continue;
+        }
+        const q = readQuantifierRepeat(pattern, i);
+        if (q.repeated && stack.length) {
+          stack[stack.length - 1].hasRepeat = true;
+        }
+      }
+      return false;
+    }
+
     function buildSearchRegex(query, globalFlag) {
       if (!query) return null;
       const flags = (globalFlag ? 'g' : '') + (appState.findCaseSensitive ? '' : 'i');
       try {
+        if (appState.findUseRegex && hasCatastrophicBacktracking(query)) return null;
         const pattern = appState.findUseRegex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         return new RegExp(pattern, flags);
       } catch (e) {
@@ -448,7 +525,7 @@
       const regex = buildSearchRegex(query, true);
       findMatchRanges = collectSearchMatches(getActiveEditor(), regex);
       selectFindMatch(index);
-      if (query && !regex) document.getElementById('findMatchCounter').textContent = 'Err';
+      if (query && (!regex || lastSearchTimedOut)) document.getElementById('findMatchCounter').textContent = 'Err';
     }
 
     function findNextMatch() {
@@ -876,10 +953,13 @@
         closeAllMenus();
       }
       if (!e.target.closest('.diagram-dropdown-container')) {
-        Object.keys(diagramRuntime).forEach(did => {
-          if (diagramRuntime[did].openDropdown) {
-            diagramRuntime[did].openDropdown = null;
-            const w = getDiagramWidgetById(did);
+        Object.keys(diagramRuntime).forEach(key => {
+          if (diagramRuntime[key]?.openDropdown) {
+            diagramRuntime[key].openDropdown = null;
+            const sep = key.indexOf(':');
+            const pane = sep > 0 ? key.slice(0, sep) : null;
+            const did = sep > 0 ? key.slice(sep + 1) : key;
+            const w = getDiagramWidgetById(did, pane);
             if (w) mountDiagramWidget(w);
           }
         });
@@ -902,7 +982,10 @@
       const cmdPop = document.getElementById('commandPalettePopup');
       if (cmdPop && !cmdPop.classList.contains('hidden') && !e.target.closest('#commandPalettePopup')) {
         closeCommandPalette();
-      closeWordAutocomplete();
+      }
+      const wordPop = document.getElementById('wordAutocompletePopup');
+      if (wordPop && !wordPop.classList.contains('hidden') && !e.target.closest('#wordAutocompletePopup')) {
+        closeWordAutocomplete();
       }
     }, true);
 

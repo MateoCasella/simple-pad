@@ -16,15 +16,26 @@
         m.replaceWith(span);
       });
       rootEl.querySelectorAll('.hl-yellow, span[style], font[style]').forEach(el => {
-        const bg = (el.style && el.style.backgroundColor) ? el.style.backgroundColor.toLowerCase() : '';
-        if (bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)' || bg === 'initial' || bg === 'inherit') {
+        const bg = (el.style && el.style.backgroundColor) ? el.style.backgroundColor.trim().toLowerCase() : '';
+        const fg = (el.style && el.style.color) ? el.style.color.replace(/\s+/g, '').toLowerCase() : '';
+        const isTransparentBg = bg === 'transparent' || bg === 'rgba(0,0,0,0)' || bg === 'rgba(0, 0, 0, 0)' || bg === 'initial' || bg === 'inherit';
+        if (isTransparentBg) {
           el.classList.remove('hl-yellow');
           el.style.backgroundColor = '';
+          el.style.color = '';
+        } else if (!bg && !el.classList.contains('hl-yellow') && (fg === '#0f172a' || fg === 'rgb(15,23,42)')) {
           el.style.color = '';
         } else if (el.classList.contains('hl-yellow')) {
           el.classList.remove('hl-yellow');
           el.style.backgroundColor = '#fef08a';
           el.style.color = '#0f172a';
+        }
+        if (el.tagName === 'SPAN' && !el.className && (!el.getAttribute('style') || !el.style.cssText.trim()) && el.attributes.length <= 1) {
+          const parent = el.parentNode;
+          if (parent && (!el.hasAttribute('style') || !el.style.cssText.trim())) {
+            while (el.firstChild) parent.insertBefore(el.firstChild, el);
+            el.remove();
+          }
         }
       });
     }
@@ -446,7 +457,10 @@
       closeWordAutocomplete();
 
       const editor = getActiveEditor();
-      if (r && r.startContainer.isConnected) {
+      if (!editor || !r || !r.startContainer || !r.startContainer.isConnected || !editor.contains(r.startContainer)) {
+        return;
+      }
+      {
         const lineBlock = r.startContainer.parentElement.closest('div, p, li, h1, h2, h3, blockquote');
         r.deleteContents();
 
@@ -700,14 +714,32 @@
       });
     }
 
+    function isWordAutocompleteSelectionValid(editor = getActiveEditor()) {
+      if (!wordAcState.open || !wordAcState.textNode || !wordAcState.textNode.isConnected) return false;
+      if (!editor || !editor.contains(wordAcState.textNode)) return false;
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || !sel.isCollapsed) return false;
+      return sel.anchorNode === wordAcState.textNode &&
+        sel.anchorOffset >= wordAcState.startOffset &&
+        sel.anchorOffset <= wordAcState.endOffset;
+    }
+
+    document.addEventListener('selectionchange', () => {
+      if (wordAcState.open && !isWordAutocompleteSelectionValid()) {
+        closeWordAutocomplete();
+      }
+    });
+
     function acceptWordAutocomplete(idx) {
       if (!wordAcState.open) return;
       const chosen = wordAcState.items[idx];
       if (!chosen) return;
+      const editor = getActiveEditor();
       const { textNode, startOffset, endOffset } = wordAcState;
+      const validNode = Boolean(textNode && textNode.isConnected && editor && editor.contains(textNode));
       closeWordAutocomplete();
 
-      if (textNode && document.body.contains(textNode)) {
+      if (validNode) {
         const val = textNode.nodeValue || '';
         const safeStart = Math.min(startOffset, val.length);
         const safeEnd = Math.min(endOffset, val.length);
@@ -1048,30 +1080,40 @@
         }
       }
       if (wordAcState.open) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          e.stopPropagation();
-          wordAcState.selectedIdx = (wordAcState.selectedIdx + 1) % wordAcState.items.length;
-          highlightWordAutocompleteSelection();
-          return;
-        }
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          e.stopPropagation();
-          wordAcState.selectedIdx = (wordAcState.selectedIdx - 1 + wordAcState.items.length) % wordAcState.items.length;
-          highlightWordAutocompleteSelection();
-          return;
-        }
-        if (e.key === 'Tab' || e.key === 'Enter') {
-          e.preventDefault();
-          e.stopPropagation();
-          acceptWordAutocomplete(wordAcState.selectedIdx);
-          return;
-        }
         if (e.key === 'Escape') {
           e.preventDefault();
           closeWordAutocomplete();
           return;
+        }
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Tab' || e.key === 'Enter') {
+          if (!isWordAutocompleteSelectionValid()) {
+            closeWordAutocomplete();
+          } else {
+            if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              e.stopPropagation();
+              wordAcState.selectedIdx = (wordAcState.selectedIdx + 1) % wordAcState.items.length;
+              highlightWordAutocompleteSelection();
+              return;
+            }
+            if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              e.stopPropagation();
+              wordAcState.selectedIdx = (wordAcState.selectedIdx - 1 + wordAcState.items.length) % wordAcState.items.length;
+              highlightWordAutocompleteSelection();
+              return;
+            }
+            if (e.key === 'Tab' || e.key === 'Enter') {
+              e.preventDefault();
+              e.stopPropagation();
+              acceptWordAutocomplete(wordAcState.selectedIdx);
+              return;
+            }
+          }
+        } else if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+          requestAnimationFrame(() => {
+            if (wordAcState.open && !isWordAutocompleteSelectionValid()) closeWordAutocomplete();
+          });
         }
       }
       const editor = getActiveEditor();
@@ -1147,11 +1189,46 @@
         const ancestor = range.commonAncestorContainer;
         const element = ancestor.nodeType === Node.ELEMENT_NODE ? ancestor : ancestor.parentElement;
         if (element?.closest('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget')) return;
+        const startEl = range.startContainer.nodeType === 3 ? range.startContainer.parentElement : range.startContainer;
+        const endEl = range.endContainer.nodeType === 3 ? range.endContainer.parentElement : range.endContainer;
+        const startCell = startEl?.closest?.('td[contenteditable="true"], th[contenteditable="true"]');
+        const endCell = endEl?.closest?.('td[contenteditable="true"], th[contenteditable="true"]');
+        if (!sel.isCollapsed && (startCell || endCell)) {
+          if (startCell === endCell) return;
+          e.preventDefault();
+          const activeCell = startCell || endCell;
+          const tbl = activeCell.closest('.table-widget');
+          const cellRange = document.createRange();
+          if (startCell) {
+            cellRange.setStart(range.startContainer, range.startOffset);
+            cellRange.setEnd(startCell, startCell.childNodes.length);
+          } else {
+            cellRange.setStart(endCell, 0);
+            cellRange.setEnd(range.endContainer, range.endOffset);
+          }
+          cellRange.deleteContents();
+          if ((activeCell.textContent || '') === '' && !activeCell.querySelector('br')) {
+            activeCell.innerHTML = '<br>';
+          }
+          const nr = document.createRange();
+          nr.selectNodeContents(activeCell);
+          nr.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nr);
+          if (tbl && typeof saveTableStateFromDOM === 'function') saveTableStateFromDOM(tbl);
+          handleLiveSheetInput(true);
+          if (typeof scheduleHistorySnapshot === 'function') {
+            scheduleHistorySnapshot(getActiveTab()?.id, true);
+          }
+          return;
+        }
         if (!sel.isCollapsed) {
           const widgets = Array.from(editor.querySelectorAll('.diagram-widget, .table-widget, .code-widget, .math-widget'));
           let removedAny = false;
           widgets.forEach(w => {
-            if (range.intersectsNode(w)) {
+            const startInsideSub = w.contains(range.startContainer) && range.startContainer !== w && Boolean(startEl?.closest?.('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget'));
+            const endInsideSub = w.contains(range.endContainer) && range.endContainer !== w && Boolean(endEl?.closest?.('td[contenteditable], th[contenteditable], .diagram-shape-text, .code-editor-area, .math-widget'));
+            if (!startInsideSub && !endInsideSub && range.intersectsNode(w)) {
               w.remove();
               removedAny = true;
             }
@@ -1219,7 +1296,14 @@
               }
             }
           } else if (block && block !== editor) {
-            const isAtStart = range.startOffset === 0 && (sel.anchorNode === block || sel.anchorNode === block.firstChild);
+            let isAtStart = false;
+            if (block.contains(range.startContainer) || range.startContainer === block) {
+              const pre = document.createRange();
+              pre.setStart(block, 0);
+              pre.setEnd(range.startContainer, range.startOffset);
+              isAtStart = pre.toString().replace(/\u200B/g, '').length === 0 &&
+                !pre.cloneContents().querySelector('img, hr, .diagram-widget, .table-widget, .code-widget, .math-widget');
+            }
             const isBlockEmpty = isEmptyEditableLineBlock(block);
             const prev = block.previousElementSibling;
             const next = block.nextElementSibling;
@@ -1975,23 +2059,59 @@
         if (!sel || sel.rangeCount === 0) return;
         const range = sel.getRangeAt(0);
         const startHl = getEnclosingHighlightElement(range.startContainer, rootEl);
-        const endHl = getEnclosingHighlightElement(range.endContainer, rootEl);
-        const alreadyHighlighted = Boolean(startHl && endHl);
 
         if (sel.isCollapsed) {
-          if (alreadyHighlighted && startHl) {
-            startHl.style.backgroundColor = '';
-            startHl.style.color = '';
-            startHl.classList.remove('hl-yellow');
-            normalizeHighlightsInEditor(rootEl);
+          if (startHl) {
             appState.highlightTypingActive = false;
             updateHighlightButtonVisual(false);
+            const marker = document.createTextNode('\u200B');
+            const beforeRange = document.createRange();
+            beforeRange.setStart(startHl, 0);
+            beforeRange.setEnd(range.startContainer, range.startOffset);
+            const afterRange = document.createRange();
+            afterRange.setStart(range.startContainer, range.startOffset);
+            afterRange.setEnd(startHl, startHl.childNodes.length);
+            const atStart = beforeRange.toString().replace(/\u200B/g, '').length === 0;
+            const atEnd = afterRange.toString().replace(/\u200B/g, '').length === 0;
+            if (atStart) {
+              startHl.before(marker);
+            } else if (atEnd) {
+              startHl.after(marker);
+            } else {
+              const tailFrag = afterRange.extractContents();
+              const tailSpan = startHl.cloneNode(false);
+              tailSpan.appendChild(tailFrag);
+              startHl.after(marker, tailSpan);
+            }
+            const nr = document.createRange();
+            nr.setStart(marker, 1);
+            nr.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nr);
+            saveCurrentSelection();
           } else {
             document.execCommand('hiliteColor', false, '#fef08a');
             appState.highlightTypingActive = true;
             updateHighlightButtonVisual(true);
           }
         } else {
+          const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+          const selectedTextNodes = [];
+          let cur;
+          while ((cur = walker.nextNode())) {
+            if (!range.intersectsNode(cur)) continue;
+            const len = (cur.nodeValue || '').length;
+            const sOff = cur === range.startContainer ? range.startOffset : 0;
+            const eOff = cur === range.endContainer ? range.endOffset : len;
+            const slice = (cur.nodeValue || '').slice(sOff, eOff);
+            if (slice.length > 0) {
+              selectedTextNodes.push({ node: cur, text: slice, hl: Boolean(getEnclosingHighlightElement(cur, rootEl)) });
+            }
+          }
+          const nonEmptyNodes = selectedTextNodes.filter(item => item.text.trim().length > 0);
+          const checkNodes = nonEmptyNodes.length ? nonEmptyNodes : selectedTextNodes;
+          const alreadyHighlighted = checkNodes.length > 0 && checkNodes.every(item => item.hl);
+
           if (alreadyHighlighted) {
             document.execCommand('hiliteColor', false, 'transparent');
             normalizeHighlightsInEditor(rootEl);
@@ -2354,14 +2474,42 @@
       }
 
       let lastConvertedLen = 0;
+      const touchedTables = new Set();
+      const touchedShapes = new Set();
       targets.forEach((entry, idx) => {
         const piece = entry.node.nodeValue.slice(entry.start, entry.end);
         const converted = mode === 'upper' ? piece.toUpperCase() : piece.toLowerCase();
         entry.node.replaceData(entry.start, entry.end - entry.start, converted);
+        const parentEl = entry.node.parentElement;
+        const tbl = parentEl?.closest?.('.table-widget');
+        if (tbl) touchedTables.add(tbl);
+        const shapeEl = parentEl?.closest?.('.diagram-shape');
+        if (shapeEl) touchedShapes.add(shapeEl);
         if (idx === targets.length - 1) {
           lastConvertedLen = converted.length;
         }
       });
+
+      touchedTables.forEach(tbl => {
+        if (typeof saveTableStateFromDOM === 'function') saveTableStateFromDOM(tbl);
+      });
+      if (touchedShapes.size > 0 && typeof parseDiagramState === 'function' && typeof saveDiagramState === 'function') {
+        const diagUpdates = new Map();
+        touchedShapes.forEach(shapeEl => {
+          const diagWidget = shapeEl.closest('.diagram-widget');
+          const shapeId = shapeEl.getAttribute('data-shape-id');
+          const textEl = shapeEl.querySelector('.diagram-shape-text');
+          if (!diagWidget || !shapeId || !textEl) return;
+          if (!diagUpdates.has(diagWidget)) diagUpdates.set(diagWidget, parseDiagramState(diagWidget));
+          const st = diagUpdates.get(diagWidget);
+          const sh = st.shapes.find(s => s.id === shapeId);
+          if (sh) {
+            sh.html = typeof sanitizeRichHtml === 'function' ? sanitizeRichHtml(textEl.innerHTML, 'shape') : textEl.innerHTML;
+            sh.text = textEl.innerText;
+          }
+        });
+        diagUpdates.forEach((st, diagWidget) => saveDiagramState(diagWidget, st));
+      }
 
       try {
         const newRange = document.createRange();

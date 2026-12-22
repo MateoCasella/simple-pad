@@ -366,4 +366,78 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
     codeLangLabel: 'JavaScript',
     preservedBoldShape: true
   }, 'Widgets deben sanitizar IDs, HTML interno y manejadores SVG sin ejecutar XSS');
+
+  // BUG-21, BUG-22, BUG-23, BUG-24, BUG-25: aislamiento split, resizers/scroll, Backspace en edición, delete con connectSourceId y contextmenu
+  const diagAlta = await run(() => {
+    const getLeftW = () => document.getElementById('liveSheetEditor').querySelector('.diagram-widget');
+    const getRightW = () => document.getElementById('splitSheetEditor').querySelector('.diagram-widget');
+    createNewTab();
+    insertDiagramInSheet();
+    const sharedId = getActiveTab().id;
+    const diagId = getLeftW().dataset.diagramId;
+    toggleSplitView(true);
+    selectSplitTab(sharedId);
+    selectEditingPane(false);
+    setActiveDiagramFocus(diagId, getLeftW());
+    const leftFocused = getLeftW().classList.contains('widget-focused');
+    const rightFocused = getRightW().classList.contains('widget-focused');
+    const leftRt = getDiagramRuntime(diagId, getLeftW());
+    leftRt.openDropdown = 'shapes';
+    syncMatchingPane();
+    const rightDropdownOpen = !getRightW().querySelector('.diagram-shapes-dropdown').classList.contains('hidden');
+    leftRt.openDropdown = null;
+
+    // BUG-22: resizers derecho y esquina + scroll wrapper + min-width según canvasW
+    const leftCur = getLeftW();
+    const hasScrollWrap = Boolean(leftCur.querySelector('.diagram-canvas-scroll'));
+    const hasRightResizer = Boolean(leftCur.querySelector('.diagram-board-resizer-right'));
+    const hasCornerResizer = Boolean(leftCur.querySelector('.diagram-board-resizer'));
+    const canvasMinW = parseInt(leftCur.querySelector('.diagram-canvas').style.minWidth, 10) || 0;
+
+    // BUG-23: Backspace en .diagram-shape-text vacío no elimina la figura
+    addShapeToDiagram(diagId, 'text');
+    const countWithText = parseDiagramState(getLeftW()).shapes.length;
+    const editText = getLeftW().querySelector('.shape-editing .diagram-shape-text');
+    editText.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+    const countAfterBs = parseDiagramState(getLeftW()).shapes.length;
+
+    // BUG-25: clic derecho dentro de forma en edición mantiene edición
+    const editingIdBeforeCtx = getDiagramRuntime(diagId, getLeftW()).editingShapeId;
+    editText.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    const editingIdAfterCtx = getDiagramRuntime(diagId, getLeftW()).editingShapeId;
+
+    // BUG-24: eliminar figura origen en modo conexión limpia connectSourceId y selectedConnectorId
+    const st = parseDiagramState(getLeftW());
+    const shA = st.shapes[0].id;
+    const connId = st.connectors[0]?.id || null;
+    leftRt.connectMode = true;
+    leftRt.connectSourceId = shA;
+    leftRt.selectedConnectorId = connId;
+    deleteSpecificShapeInDiagram(diagId, shA);
+    const clearedSource = leftRt.connectSourceId === null && leftRt.connectMode === false;
+    const clearedConn = leftRt.selectedConnectorId === null;
+
+    toggleSplitView(false);
+    return {
+      isolatedFocus: leftFocused && !rightFocused,
+      rightDropdownOpen,
+      hasScrollWrap, hasRightResizer, hasCornerResizer,
+      canvasMinWOk: canvasMinW >= 660,
+      keptShapeOnBs: countAfterBs === countWithText,
+      keptEditOnCtx: Boolean(editingIdBeforeCtx) && editingIdAfterCtx === editingIdBeforeCtx,
+      clearedSource, clearedConn
+    };
+  });
+  assert.deepEqual(diagAlta, {
+    isolatedFocus: true,
+    rightDropdownOpen: false,
+    hasScrollWrap: true,
+    hasRightResizer: true,
+    hasCornerResizer: true,
+    canvasMinWOk: true,
+    keptShapeOnBs: true,
+    keptEditOnCtx: true,
+    clearedSource: true,
+    clearedConn: true
+  }, 'Regresiones Severidad Alta en diagram.js');
 };
