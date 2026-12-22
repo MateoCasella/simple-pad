@@ -369,46 +369,45 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
 
   // BUG-21, BUG-22, BUG-23, BUG-24, BUG-25: aislamiento split, resizers/scroll, Backspace en edición, delete con connectSourceId y contextmenu
   const diagAlta = await run(() => {
+    const getLeftW = () => document.getElementById('liveSheetEditor').querySelector('.diagram-widget');
+    const getRightW = () => document.getElementById('splitSheetEditor').querySelector('.diagram-widget');
     createNewTab();
     insertDiagramInSheet();
     const sharedId = getActiveTab().id;
-    const leftW = document.getElementById('liveSheetEditor').querySelector('.diagram-widget');
-    const diagId = leftW.dataset.diagramId;
+    const diagId = getLeftW().dataset.diagramId;
     toggleSplitView(true);
     selectSplitTab(sharedId);
-    const rightW = document.getElementById('splitSheetEditor').querySelector('.diagram-widget');
     selectEditingPane(false);
-    setActiveDiagramFocus(diagId, leftW);
-    const leftFocused = leftW.classList.contains('widget-focused');
-    const rightFocused = rightW.classList.contains('widget-focused');
-    const leftRt = getDiagramRuntime(diagId, leftW);
-    const rightRt = getDiagramRuntime(diagId, rightW);
+    setActiveDiagramFocus(diagId, getLeftW());
+    const leftFocused = getLeftW().classList.contains('widget-focused');
+    const rightFocused = getRightW().classList.contains('widget-focused');
+    const leftRt = getDiagramRuntime(diagId, getLeftW());
     leftRt.openDropdown = 'shapes';
     syncMatchingPane();
-    const rightAfterSync = document.getElementById('splitSheetEditor').querySelector('.diagram-widget');
-    const rightDropdownOpen = !rightAfterSync.querySelector('.diagram-shapes-dropdown').classList.contains('hidden');
+    const rightDropdownOpen = !getRightW().querySelector('.diagram-shapes-dropdown').classList.contains('hidden');
     leftRt.openDropdown = null;
 
     // BUG-22: resizers derecho y esquina + scroll wrapper + min-width según canvasW
-    const hasScrollWrap = Boolean(leftW.querySelector('.diagram-canvas-scroll'));
-    const hasRightResizer = Boolean(leftW.querySelector('.diagram-board-resizer-right'));
-    const hasCornerResizer = Boolean(leftW.querySelector('.diagram-board-resizer'));
-    const canvasMinW = parseInt(leftW.querySelector('.diagram-canvas').style.minWidth, 10) || 0;
+    const leftCur = getLeftW();
+    const hasScrollWrap = Boolean(leftCur.querySelector('.diagram-canvas-scroll'));
+    const hasRightResizer = Boolean(leftCur.querySelector('.diagram-board-resizer-right'));
+    const hasCornerResizer = Boolean(leftCur.querySelector('.diagram-board-resizer'));
+    const canvasMinW = parseInt(leftCur.querySelector('.diagram-canvas').style.minWidth, 10) || 0;
 
     // BUG-23: Backspace en .diagram-shape-text vacío no elimina la figura
     addShapeToDiagram(diagId, 'text');
-    const countWithText = parseDiagramState(leftW).shapes.length;
-    const editText = leftW.querySelector('.shape-editing .diagram-shape-text');
+    const countWithText = parseDiagramState(getLeftW()).shapes.length;
+    const editText = getLeftW().querySelector('.shape-editing .diagram-shape-text');
     editText.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
-    const countAfterBs = parseDiagramState(leftW).shapes.length;
+    const countAfterBs = parseDiagramState(getLeftW()).shapes.length;
 
     // BUG-25: clic derecho dentro de forma en edición mantiene edición
-    const editingIdBeforeCtx = getDiagramRuntime(diagId, leftW).editingShapeId;
+    const editingIdBeforeCtx = getDiagramRuntime(diagId, getLeftW()).editingShapeId;
     editText.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    const editingIdAfterCtx = getDiagramRuntime(diagId, leftW).editingShapeId;
+    const editingIdAfterCtx = getDiagramRuntime(diagId, getLeftW()).editingShapeId;
 
     // BUG-24: eliminar figura origen en modo conexión limpia connectSourceId y selectedConnectorId
-    const st = parseDiagramState(leftW);
+    const st = parseDiagramState(getLeftW());
     const shA = st.shapes[0].id;
     const connId = st.connectors[0]?.id || null;
     leftRt.connectMode = true;

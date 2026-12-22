@@ -28,7 +28,15 @@ jobs:
         run: npm ci
 
       - name: Run automated tests
-        run: npm test
+        shell: pwsh
+        run: |
+          $logFile = Join-Path $env:RUNNER_TEMP 'npm-test-output.txt'
+          & npm test 2>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) {
+            $tail = (Get-Content -LiteralPath $logFile -Tail 60 | ForEach-Object { $_ -replace '%','%25' -replace "`r",'' }) -join '%0A'
+            Write-Output "::error title=npm test failed::$tail"
+            exit $LASTEXITCODE
+          }
 
       - name: Build portable Windows executable (.exe)
         run: npm run build:portable -- --publish never
