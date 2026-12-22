@@ -41,7 +41,7 @@
       if (!isValidSessionSnapshot(snapshot)) return false;
       const template = document.createElement('template');
       const text = value => typeof value === 'string';
-      const id = value => text(value) && /^[\w.:-]+$/.test(value);
+      const id = value => text(value) && isValidSafeId(value);
       try {
         for (const note of [...snapshot.tabs, ...(snapshot.trash || [])]) {
           template.innerHTML = note.html;
@@ -56,11 +56,15 @@
             } else if (widget.matches('.diagram-widget')) {
               if (!Array.isArray(data.shapes) || !data.shapes.every(shape => shape && id(shape.id) &&
                     Number.isFinite(shape.x) && Number.isFinite(shape.y) &&
+                    (shape.type === undefined || ALLOWED_DIAGRAM_SHAPE_TYPES.has(shape.type)) &&
+                    (shape.w === undefined || (Number.isFinite(shape.w) && shape.w > 0)) &&
+                    (shape.h === undefined || (Number.isFinite(shape.h) && shape.h > 0)) &&
                     (shape.html === undefined || text(shape.html)) && (shape.text === undefined || text(shape.text))) ||
-                  !Array.isArray(data.connectors) || !data.connectors.every(c => c && id(c.id) && id(c.from) && id(c.to))) return false;
+                  !Array.isArray(data.connectors) || !data.connectors.every(c => c && id(c.id) && id(c.from) && id(c.to) &&
+                    (c.type === undefined || ALLOWED_CONNECTOR_TYPES.has(c.type)))) return false;
             } else if (widget.matches('.math-widget')) {
               if (!text(data.expr) || (data.mode !== undefined && !Object.hasOwn(SCIENCE_DISCIPLINES, data.mode))) return false;
-            } else if (!text(data.code) || (data.lang !== undefined && !text(data.lang))) return false;
+            } else if (!text(data.code) || (data.lang !== undefined && (!text(data.lang) || !Object.hasOwn(LANGUAGE_LABELS, data.lang)))) return false;
           }
         }
       } catch (_) { return false; }
@@ -113,7 +117,12 @@
         restoredFormatted = true;
       } else if (!isJson && fmtMatch) {
         try {
-          importedHtml = sanitizeImportedHtml(decodeUtf8Base64(fmtMatch[1]));
+          const rawFmtHtml = decodeUtf8Base64(fmtMatch[1]);
+          if (!canOpenBackup({tabs:[{id:'import', title:fileName, html:rawFmtHtml}]})) {
+            showToast('El documento contiene bloques inválidos. Tu sesión sigue abierta.');
+            return;
+          }
+          importedHtml = restoreNoteMarkup(rawFmtHtml);
           restoredFormatted = true;
         } catch (err) {}
       }
@@ -248,7 +257,7 @@
           if (kind && connectors.length) connectors.at(-1).type = kind[1];
           const rich = line.match(/^%%\s*html\s+([\w-]+)\s+([A-Za-z0-9+/=]+)$/);
           if (rich && nodes.has(rich[1])) {
-            try { nodes.get(rich[1]).html = sanitizeImportedHtml(decodeUtf8Base64(rich[2])); } catch (_) { /* Keep the plain label. */ }
+            try { nodes.get(rich[1]).html = sanitizeRichHtml(decodeUtf8Base64(rich[2]), 'shape'); } catch (_) { /* Keep the plain label. */ }
           }
           continue;
         }
@@ -472,8 +481,9 @@
     // MARKDOWN CONVERTER, PDF EXPORT & COPY FOR AI
     // ==========================================
     function convertTabHtmlToMarkdown(htmlStr, title) {
-      const container = document.createElement('div');
-      container.innerHTML = htmlStr || '';
+      const containerTmpl = document.createElement('template');
+      containerTmpl.innerHTML = htmlStr || '';
+      const container = containerTmpl.content;
 
       function serializeInline(node) {
         if (node.nodeType === 3) return node.nodeValue || '';
@@ -509,13 +519,13 @@
       }
 
       function stripCellText(rawHtml) {
-        const d = document.createElement('div');
-        d.innerHTML = rawHtml || '';
+        const tmpl = document.createElement('template');
+        tmpl.innerHTML = rawHtml || '';
         // Block children are separate lines inside the cell; GFM tables only allow them as <br>.
-        for (const block of d.querySelectorAll('div, p, li')) {
+        for (const block of tmpl.content.querySelectorAll('div, p, li')) {
           if (block.previousSibling) block.before(document.createElement('br'));
         }
-        return serializeInline(d).replace(/\u00a0/g, ' ').trim()
+        return Array.from(tmpl.content.childNodes).map(serializeInline).join('').replace(/\u00a0/g, ' ').trim()
           .split(/\s*\n\s*/).join('<br>').replace(/[ \t]+/g, ' ').replace(/\|/g, '\\|');
       }
 
@@ -604,9 +614,8 @@
           (st.shapes || []).forEach((s, idx) => {
             const mId = `N${idx + 1}`;
             idMap[s.id] = mId;
-            const d = document.createElement('div');
-            d.innerHTML = s.html !== undefined ? s.html : (s.text || '');
-            const lbl = (d.innerText || d.textContent || '').replace(/\s+/g, ' ').trim().replace(/&/g, '#38;').replace(/"/g, '#quot;') || s.type;
+            const rawShape = s.html !== undefined ? s.html : (s.text || '');
+            const lbl = extractSafePlainTextFromHtml(rawShape, true).replace(/\s+/g, ' ').trim().replace(/&/g, '#38;').replace(/"/g, '#quot;') || s.type;
             if (s.type === 'circle') {
               mLines.push(`  ${mId}(("${lbl}"))`);
             } else {
@@ -703,18 +712,24 @@
     }
 
     function sanitizeImportedHtml(rawHtml) {
+      const doc = new DOMParser().parseFromString(String(rawHtml || ''), 'text/html');
       const template = document.createElement('template');
-      template.innerHTML = rawHtml || '';
-      template.content.querySelectorAll('script, style, link, meta, base, iframe, object, embed, form, template, audio, video, svg, math').forEach(el => el.remove());
+      template.innerHTML = doc.body ? doc.body.innerHTML : '';
+      template.content.querySelectorAll(FORBIDDEN_RICH_TAGS).forEach(el => el.remove());
       for (const el of template.content.querySelectorAll('*')) {
         for (const name of el.getAttributeNames()) {
           if (/^on/i.test(name) || ['srcdoc','src','srcset','action','formaction','autofocus','id','name'].includes(name)) el.removeAttribute(name);
-          if (name === 'href' && !/^(https?:|mailto:|#)/i.test(el.getAttribute(name))) el.removeAttribute(name);
-          if (/^data-(diagram|code|table|math)-id$/.test(name) && !/^[\w.:-]+$/.test(el.getAttribute(name))) el.removeAttribute(name);
+          if (name === 'href' && !/^(https?:|mailto:|#)/i.test((el.getAttribute(name) || '').trim())) el.removeAttribute(name);
+          if (name === 'style') {
+            const safeStyle = sanitizeInlineStyle(el.getAttribute('style') || '');
+            if (safeStyle) el.setAttribute('style', safeStyle);
+            else el.removeAttribute('style');
+          }
+          if (/^data-(diagram|code|table|math)-id$/.test(name) && !isValidSafeId(el.getAttribute(name))) el.removeAttribute(name);
         }
         if (el.matches('.tab-mention-chip')) {
           const id = el.dataset.targetTabId || '';
-          if (/^[\w.:-]+$/.test(id)) el.setAttribute('onclick', "openMentionedTab('" + id + "')");
+          if (isValidSafeId(id)) el.setAttribute('onclick', "openMentionedTab('" + id + "')");
         }
       }
       return template.innerHTML;
@@ -726,15 +741,22 @@
       for (const widget of template.content.querySelectorAll(noteWidgets)) {
         widget.replaceChildren();
         if (widget.matches('.table-widget')) {
+          ensureSafeWidgetId(widget, 'data-table-id', 'tbl');
           const state = parseTableState(widget);
-          state.headers = state.headers.map(sanitizeImportedHtml);
-          state.rows = state.rows.map(row => row.map(sanitizeImportedHtml));
+          state.headers = state.headers.map(h => sanitizeRichHtml(h, 'cell'));
+          state.rows = state.rows.map(row => row.map(c => sanitizeRichHtml(c, 'cell')));
           widget.dataset.state = JSON.stringify(state);
         } else if (widget.matches('.diagram-widget')) {
+          ensureSafeWidgetId(widget, 'data-diagram-id', 'diag');
           const state = parseDiagramState(widget);
-          for (const shape of state.shapes) {
-            if (typeof shape.html === 'string') shape.html = sanitizeImportedHtml(shape.html);
-          }
+          widget.dataset.state = JSON.stringify(state);
+        } else if (widget.matches('.code-widget')) {
+          ensureSafeWidgetId(widget, 'data-code-id', 'code');
+          const state = parseCodeWidgetState(widget);
+          widget.dataset.state = JSON.stringify(state);
+        } else if (widget.matches('.math-widget')) {
+          ensureSafeWidgetId(widget, 'data-math-id', 'math');
+          const state = parseMathWidgetState(widget);
           widget.dataset.state = JSON.stringify(state);
         }
       }
@@ -763,11 +785,11 @@
         const {headers, rows} = parseTableState(widget);
         const table = document.createElement('table');
         const head = table.createTHead().insertRow();
-        for (const header of headers) head.appendChild(document.createElement('th')).innerHTML = header;
+        for (const header of headers) head.appendChild(document.createElement('th')).innerHTML = sanitizeRichHtml(header, 'cell');
         const body = table.createTBody();
         for (const values of rows) {
           const row = body.insertRow();
-          for (const value of values) row.insertCell().innerHTML = value;
+          for (const value of values) row.insertCell().innerHTML = sanitizeRichHtml(value, 'cell');
         }
         widget.replaceWith(table);
       }
@@ -796,7 +818,7 @@
           for (const [name, value] of Object.entries({x, y, width: w, height: h})) box.setAttribute(name, value);
           const label = document.createElement('div');
           label.className = 'shape-label';
-          if (typeof shape.html === 'string') label.innerHTML = shape.html;
+          if (typeof shape.html === 'string') label.innerHTML = sanitizeRichHtml(shape.html, 'shape');
           else label.textContent = shape.text || '';
           box.append(label);
           svg.append(box);

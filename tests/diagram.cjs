@@ -305,4 +305,65 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
   });
   assert.equal(headerGuard.rowsAfter, headerGuard.rowsBefore);
   assert.match(headerGuard.toast, /encabezado|header/i);
+
+  const widgetSecurity = await run(async () => {
+    window.__sec_xss = 0;
+    createNewTab();
+    const ed = getActiveEditor();
+    const tbl = document.createElement('div');
+    tbl.className = 'table-widget';
+    tbl.setAttribute('data-table-id', "tbl-1');window.__sec_xss++;//");
+    tbl.dataset.state = JSON.stringify({
+      headers: ['<img src="x" onerror="window.__sec_xss++">Col'],
+      rows: [['<img src="x" onerror="window.__sec_xss++">Val']]
+    });
+    const code = document.createElement('div');
+    code.className = 'code-widget';
+    code.setAttribute('data-code-id', "code-1');window.__sec_xss++;//");
+    code.dataset.state = JSON.stringify({ lang: '<img src=x onerror="window.__sec_xss++">', code: 'x = 1' });
+    const math = document.createElement('div');
+    math.className = 'math-widget';
+    math.setAttribute('data-math-id', "math-1');window.__sec_xss++;//");
+    math.dataset.state = JSON.stringify({ mode: 'math', expr: 'x^2' });
+    const diag = document.createElement('div');
+    diag.className = 'diagram-widget';
+    diag.setAttribute('data-diagram-id', "diag-1');window.__sec_xss++;//");
+    diag.dataset.state = JSON.stringify({
+      canvasW: 400, canvasH: 180,
+      shapes: [
+        { id: 's1', type: 'square', x: 10, y: 10, w: 80, h: 80, html: '<img src="x" onerror="window.__sec_xss++"><b>A</b>' },
+        { id: 's2', type: 'circle', x: 150, y: 10, w: 80, h: 80, html: 'B' }
+      ],
+      connectors: [{ id: "c1');window.__sec_xss++;//", from: 's1', to: 's2', type: 'arrow' }]
+    });
+    ed.replaceChildren(tbl, code, math, diag);
+    mountTableWidget(tbl);
+    mountCodeWidget(code);
+    mountMathWidget(math);
+    mountDiagramWidget(diag);
+    formatTablePlainText(parseTableState(tbl));
+    formatDiagramPlainText(parseDiagramState(diag));
+    getDiagramRuntime(diag.dataset.diagramId).selectedShapeId = 's1';
+    copySelectedInDiagram(diag.dataset.diagramId);
+    const connGroup = diag.querySelector('.diagram-connector-group');
+    connGroup?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    await new Promise(resolve => setTimeout(resolve, 60));
+    const safePattern = /^[a-zA-Z0-9_.:-]+$/;
+    return {
+      xss: window.__sec_xss,
+      idsSafe: [tbl.dataset.tableId, code.dataset.codeId, math.dataset.mathId, diag.dataset.diagramId].every(id => safePattern.test(id)),
+      hasInlineSvgHandler: Boolean(connGroup?.getAttribute('onmousedown') || connGroup?.getAttribute('oncontextmenu')),
+      hasImgInWidgets: Boolean(ed.querySelector('.table-widget img, .diagram-widget img, .code-widget img')),
+      codeLangLabel: code.querySelector('.widget-dropdown-btn span')?.textContent || '',
+      preservedBoldShape: diag.querySelector('.diagram-shape-text')?.innerHTML.includes('<b>A</b>') || false
+    };
+  });
+  assert.deepEqual(widgetSecurity, {
+    xss: 0,
+    idsSafe: true,
+    hasInlineSvgHandler: false,
+    hasImgInWidgets: false,
+    codeLangLabel: 'JavaScript',
+    preservedBoldShape: true
+  }, 'Widgets deben sanitizar IDs, HTML interno y manejadores SVG sin ejecutar XSS');
 };

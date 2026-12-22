@@ -765,32 +765,90 @@
     }
 
     function handleEditorPaste(e) {
+      const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+      if (targetEl?.matches?.('textarea, input')) return;
       if (jsonPasteOnSheet(e)) return;
-      if (!appState.copiedWidget) return;
-      const t = e.target;
-      if (t && t.closest && (t.closest('.table-widget') || t.closest('.diagram-widget') || t.closest('.code-widget'))) {
-        return; // inside a sub-editor, let normal text paste work
-      }
+      const inTableCell = Boolean(targetEl?.closest?.('.table-widget th[contenteditable="true"], .table-widget td[contenteditable="true"]'));
+      const inShapeText = Boolean(targetEl?.closest?.('.diagram-shape-text[contenteditable="true"]'));
+      const inSubWidget = Boolean(targetEl?.closest?.('.table-widget, .diagram-widget, .code-widget, .math-widget'));
       const clipText = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
-      if (clipText && clipText.trim() !== '' && clipText.trim() !== (appState.copiedWidget.plainText || '').trim()) {
-        return; // user copied something else externally since clicking Copiar
+      const clipHtml = (e.clipboardData && e.clipboardData.getData('text/html')) || '';
+
+      if (!inSubWidget && appState.copiedWidget &&
+          (!clipText.trim() || clipText.trim() === (appState.copiedWidget.plainText || '').trim())) {
+        e.preventDefault();
+        const editor = getActiveEditor();
+        let refNode = null;
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+          const lb = getOrWrapActiveLineBlock(editor, sel.anchorNode);
+          if (lb && lb !== editor) refNode = lb;
+        }
+        if (appState.copiedWidget.type === 'diagram') {
+          insertClonedDiagramAfter(refNode, appState.copiedWidget.state);
+          { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
+          showToast('✓ Pizarra pegada en la hoja');
+        } else if (appState.copiedWidget.type === 'table') {
+          insertClonedTableAfter(refNode, appState.copiedWidget.state);
+          { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
+          showToast('✓ Tabla pegada en la hoja');
+        }
+        return;
       }
-      e.preventDefault();
-      const editor = getActiveEditor();
-      let refNode = null;
-      const sel = window.getSelection();
-      if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
-        const lb = getOrWrapActiveLineBlock(editor, sel.anchorNode);
-        if (lb && lb !== editor) refNode = lb;
+
+      if (inSubWidget && !inTableCell && !inShapeText) {
+        e.preventDefault();
+        return;
       }
-      if (appState.copiedWidget.type === 'diagram') {
-        insertClonedDiagramAfter(refNode, appState.copiedWidget.state);
-        { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
-      showToast('✓ Pizarra pegada en la hoja');
-      } else if (appState.copiedWidget.type === 'table') {
-        insertClonedTableAfter(refNode, appState.copiedWidget.state);
-        { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
-      showToast('✓ Tabla pegada en la hoja');
+
+      if (clipHtml) {
+        e.preventDefault();
+        const sel = window.getSelection();
+        const anchorEl = sel?.anchorNode ? (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement) : null;
+        const inList = Boolean(anchorEl?.closest?.('li'));
+        const mode = inTableCell ? 'cell' : inShapeText ? 'shape' : inList ? 'list' : 'sheet';
+        const cleanHtml = sanitizeRichHtml(clipHtml, mode);
+        if (cleanHtml) {
+          flushPendingHistory();
+          const activeSel = window.getSelection();
+          if (activeSel && activeSel.rangeCount > 0) {
+            const range = activeSel.getRangeAt(0);
+            range.deleteContents();
+            const tmpl = document.createElement('template');
+            tmpl.innerHTML = cleanHtml;
+            const last = tmpl.content.lastChild;
+            range.insertNode(tmpl.content);
+            if (last) {
+              range.setStartAfter(last);
+              range.collapse(true);
+              activeSel.removeAllRanges();
+              activeSel.addRange(range);
+            }
+          } else {
+            document.execCommand('insertHTML', false, cleanHtml);
+          }
+        } else if (clipText) {
+          document.execCommand('insertText', false, clipText);
+        }
+        if (inTableCell) {
+          const tbl = targetEl.closest('.table-widget');
+          if (tbl) saveTableStateFromDOM(tbl);
+        } else if (inShapeText) {
+          persistShapeTextIfActive();
+          const diag = targetEl.closest('.diagram-widget');
+          if (diag) {
+            const st = parseDiagramState(diag);
+            const shapeId = targetEl.closest('.diagram-shape')?.getAttribute('data-shape-id');
+            const sh = st.shapes.find(s => s.id === shapeId);
+            if (sh) {
+              const shapeTextEl = targetEl.closest('.diagram-shape-text');
+              sh.html = sanitizeRichHtml(shapeTextEl.innerHTML, 'shape');
+              sh.text = shapeTextEl.innerText;
+              saveDiagramState(diag, st);
+            }
+          }
+        }
+        handleLiveSheetInput(true);
       }
     }
 
@@ -2403,9 +2461,53 @@
       });
     }
 
+    function bindDragDropGuards() {
+      if (document.documentElement.dataset.dragDropGuardsBound === '1') return;
+      document.documentElement.dataset.dragDropGuardsBound = '1';
+      window.addEventListener('dragover', (e) => {
+        const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+        if (targetEl?.matches?.('input[type="file"]')) return;
+        const types = Array.from(e.dataTransfer?.types || []);
+        if (types.includes('Files')) {
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+        }
+      });
+      window.addEventListener('drop', (e) => {
+        const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+        if (targetEl?.matches?.('input[type="file"]')) return;
+        const types = Array.from(e.dataTransfer?.types || []);
+        if (types.includes('Files')) {
+          e.preventDefault();
+          return;
+        }
+        const editor = targetEl?.closest?.('#liveSheetEditor, #splitSheetEditor');
+        if (!editor) {
+          if (types.includes('text/uri-list') || types.includes('text/html')) e.preventDefault();
+          return;
+        }
+        if (targetEl?.matches?.('textarea, input')) return;
+        const html = e.dataTransfer?.getData('text/html') || '';
+        const text = e.dataTransfer?.getData('text/plain') || '';
+        if (html) {
+          e.preventDefault();
+          const inTableCell = Boolean(targetEl?.closest?.('.table-widget th[contenteditable="true"], .table-widget td[contenteditable="true"]'));
+          const inShapeText = Boolean(targetEl?.closest?.('.diagram-shape-text[contenteditable="true"]'));
+          const inSubWidget = Boolean(targetEl?.closest?.('.table-widget, .diagram-widget, .code-widget, .math-widget'));
+          if (inSubWidget && !inTableCell && !inShapeText) return;
+          const mode = inTableCell ? 'cell' : inShapeText ? 'shape' : 'sheet';
+          const clean = sanitizeRichHtml(html, mode);
+          if (clean) document.execCommand('insertHTML', false, clean);
+          else if (text) document.execCommand('insertText', false, text);
+          handleLiveSheetInput(true);
+        }
+      });
+    }
+
     function initEditorBindings() {
       bindEditorTopPaddingClicks();
       bindEditorCursorTracking();
+      bindDragDropGuards();
     }
 
     if (document.readyState === 'loading') {

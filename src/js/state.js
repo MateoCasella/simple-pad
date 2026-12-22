@@ -568,6 +568,202 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         .replace(/>/g, '&gt;');
     }
 
+    const SAFE_ID_PATTERN = /^[a-zA-Z0-9_.:-]+$/;
+    const ALLOWED_DIAGRAM_SHAPE_TYPES = new Set(['square', 'rect', 'circle', 'text']);
+    const ALLOWED_CONNECTOR_TYPES = new Set(['arrow', 'double-arrow', 'none', '1-n', 'n-1', '1-1']);
+    const ALLOWED_PROSE_CLASSES = new Set([
+      'txt-grande', 'txt-mediano', 'txt-chico',
+      'inline-grande', 'inline-mediano', 'inline-chico',
+      'hl-yellow',
+      'list-disc-style', 'list-circle-style', 'list-square-style', 'list-dash-style',
+      'list-decimal-style', 'list-alpha-style', 'list-roman-style',
+      'pl-6', 'my-1', 'tab-mention-chip'
+    ]);
+    const SAFE_COLOR_VALUE_PATTERN = /^(#[0-9a-fA-F]{3,8}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)|rgba\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*(?:0|1|0?\.\d+)\s*\)|transparent)$/i;
+    const WIDGET_CLASSES = ['diagram-widget', 'table-widget', 'code-widget', 'math-widget'];
+    const FORBIDDEN_RICH_TAGS = 'script, style, link, meta, base, iframe, frame, frameset, object, embed, applet, form, input, button, textarea, select, option, dialog, template, audio, video, source, track, svg, math, img, picture, canvas, map, area, noscript, marquee';
+
+    function isValidSafeId(val) {
+      return typeof val === 'string' && val.length > 0 && val.length <= 128 && SAFE_ID_PATTERN.test(val);
+    }
+
+    function escapeHtmlAttr(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function ensureSafeWidgetId(widget, attrName, prefix) {
+      let id = widget.getAttribute(attrName);
+      if (!isValidSafeId(id)) {
+        id = `${prefix}-${crypto.randomUUID()}`;
+        widget.setAttribute(attrName, id);
+      }
+      return id;
+    }
+
+    function sanitizeInlineStyle(styleStr) {
+      if (typeof styleStr !== 'string' || !styleStr.trim()) return '';
+      const kept = [];
+      for (const decl of styleStr.split(';')) {
+        const colonIdx = decl.indexOf(':');
+        if (colonIdx === -1) continue;
+        const prop = decl.slice(0, colonIdx).trim().toLowerCase();
+        const val = decl.slice(colonIdx + 1).trim();
+        if ((prop === 'color' || prop === 'background-color') && SAFE_COLOR_VALUE_PATTERN.test(val)) {
+          kept.push(`${prop}:${val}`);
+        }
+      }
+      return kept.join(';');
+    }
+
+    function sanitizeRichHtml(rawHtml, mode = 'sheet') {
+      if (rawHtml === null || rawHtml === undefined) return '';
+      const doc = new DOMParser().parseFromString(String(rawHtml), 'text/html');
+      const template = document.createElement('template');
+      template.innerHTML = doc.body ? doc.body.innerHTML : '';
+
+      template.content.querySelectorAll(FORBIDDEN_RICH_TAGS).forEach(el => el.remove());
+
+      const inlineBase = ['B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'DEL', 'MARK', 'CODE', 'SPAN', 'SUB', 'SUP', 'SMALL', 'BR', 'A'];
+      const modeTags = {
+        cell: new Set([...inlineBase, 'DIV']),
+        shape: new Set([...inlineBase, 'DIV', 'P', 'UL', 'OL', 'LI']),
+        list: new Set([...inlineBase, 'UL', 'OL', 'LI']),
+        sheet: new Set([...inlineBase, 'DIV', 'P', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'])
+      };
+      const allowed = modeTags[mode] || modeTags.sheet;
+
+      const elements = Array.from(template.content.querySelectorAll('*'));
+      for (const el of elements) {
+        if (!el.isConnected && !template.content.contains(el)) continue;
+        const hadState = el.hasAttribute('data-state');
+        let hadWidgetClass = false;
+        for (const cls of WIDGET_CLASSES) {
+          if (el.classList.contains(cls)) {
+            el.classList.remove(cls);
+            hadWidgetClass = true;
+          }
+        }
+        if (hadState) el.removeAttribute('data-state');
+        if ((hadState || hadWidgetClass) && !el.textContent.trim() && !el.querySelector('br')) {
+          el.remove();
+          continue;
+        }
+        const tag = el.tagName;
+        if (!allowed.has(tag)) {
+          const parent = el.parentNode;
+          if (!parent) continue;
+          const addSpace = (tag === 'TD' || tag === 'TH') && el.nextElementSibling;
+          const addBr = tag === 'TR' && el.nextElementSibling;
+          while (el.firstChild) parent.insertBefore(el.firstChild, el);
+          if (addSpace) parent.insertBefore(document.createTextNode(' '), el);
+          if (addBr) parent.insertBefore(document.createElement('br'), el);
+          el.remove();
+          continue;
+        }
+
+        let targetTabId = '';
+        if (el.classList.contains('tab-mention-chip')) {
+          targetTabId = el.getAttribute('data-target-tab-id') || '';
+        }
+
+        for (const name of el.getAttributeNames()) {
+          if (name === 'href' && tag === 'A') {
+            const href = (el.getAttribute('href') || '').trim();
+            if (!/^(https?:|mailto:|#)/i.test(href)) el.removeAttribute('href');
+            else el.setAttribute('href', href);
+            continue;
+          }
+          if (name === 'class') {
+            const safeClasses = Array.from(el.classList).filter(c => ALLOWED_PROSE_CLASSES.has(c));
+            if (safeClasses.length) el.setAttribute('class', safeClasses.join(' '));
+            else el.removeAttribute('class');
+            continue;
+          }
+          if (name === 'style') {
+            const safeStyle = sanitizeInlineStyle(el.getAttribute('style') || '');
+            if (safeStyle) el.setAttribute('style', safeStyle);
+            else el.removeAttribute('style');
+            continue;
+          }
+          el.removeAttribute(name);
+        }
+
+        if (el.classList.contains('tab-mention-chip')) {
+          if (isValidSafeId(targetTabId)) {
+            el.setAttribute('contenteditable', 'false');
+            el.setAttribute('data-target-tab-id', targetTabId);
+            el.setAttribute('onclick', `openMentionedTab('${targetTabId}')`);
+          } else {
+            el.classList.remove('tab-mention-chip');
+            if (!el.classList.length) el.removeAttribute('class');
+          }
+        }
+      }
+      return template.innerHTML;
+    }
+
+    function extractSafePlainTextFromHtml(rawHtml, brAsSpace = true) {
+      const tmpl = document.createElement('template');
+      tmpl.innerHTML = String(rawHtml || '');
+      tmpl.content.querySelectorAll('script, style').forEach(el => el.remove());
+      if (brAsSpace) {
+        tmpl.content.querySelectorAll('br').forEach(br => br.replaceWith(document.createTextNode(' ')));
+        tmpl.content.querySelectorAll('div, p, li').forEach(block => {
+          if (block.previousSibling) block.before(document.createTextNode(' '));
+        });
+      }
+      return tmpl.content.textContent || '';
+    }
+
+    function sanitizeDiagramStateObject(rawState) {
+      const fallback = { canvasW: 660, canvasH: 300, shapes: [], connectors: [] };
+      if (!rawState || typeof rawState !== 'object') return fallback;
+      const canvasW = Number.isFinite(Number(rawState.canvasW)) && Number(rawState.canvasW) > 0 ? Number(rawState.canvasW) : 660;
+      const canvasH = Number.isFinite(Number(rawState.canvasH)) && Number(rawState.canvasH) > 0 ? Number(rawState.canvasH) : 300;
+      const idMap = new Map();
+      const shapes = [];
+      if (Array.isArray(rawState.shapes)) {
+        for (const sh of rawState.shapes) {
+          if (!sh || typeof sh !== 'object') continue;
+          const rawId = sh.id;
+          const safeId = isValidSafeId(rawId) ? rawId : 'sh-' + crypto.randomUUID();
+          if (typeof rawId === 'string' && rawId !== safeId) idMap.set(rawId, safeId);
+          const clean = {
+            id: safeId,
+            type: ALLOWED_DIAGRAM_SHAPE_TYPES.has(sh.type) ? sh.type : 'square',
+            x: Number.isFinite(Number(sh.x)) ? Number(sh.x) : 20,
+            y: Number.isFinite(Number(sh.y)) ? Number(sh.y) : 20
+          };
+          if (Number.isFinite(Number(sh.w)) && Number(sh.w) > 0) clean.w = Number(sh.w);
+          if (Number.isFinite(Number(sh.h)) && Number(sh.h) > 0) clean.h = Number(sh.h);
+          if (typeof sh.html === 'string') clean.html = sanitizeRichHtml(sh.html, 'shape');
+          if (typeof sh.text === 'string') clean.text = sh.text;
+          shapes.push(clean);
+        }
+      }
+      const connectors = [];
+      if (Array.isArray(rawState.connectors)) {
+        for (const c of rawState.connectors) {
+          if (!c || typeof c !== 'object') continue;
+          const mappedFrom = idMap.get(c.from) || c.from;
+          const mappedTo = idMap.get(c.to) || c.to;
+          if (!isValidSafeId(mappedFrom) || !isValidSafeId(mappedTo)) continue;
+          connectors.push({
+            id: isValidSafeId(c.id) ? c.id : 'conn-' + crypto.randomUUID(),
+            from: mappedFrom,
+            to: mappedTo,
+            type: ALLOWED_CONNECTOR_TYPES.has(c.type) ? c.type : 'arrow'
+          });
+        }
+      }
+      return { canvasW, canvasH, shapes, connectors };
+    }
+
     function getActiveEditableRoot() {
       // If user is currently editing text inside a diagram shape, return that shape's text element!
       if (appState.activeShapeContext && appState.activeShapeContext.textEl && document.body.contains(appState.activeShapeContext.textEl)) {

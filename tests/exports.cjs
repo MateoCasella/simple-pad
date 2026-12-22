@@ -287,6 +287,46 @@ module.exports = async function testExports({ run, reload, window }) {
   assert.equal(pdfTitleRes.duringPrint, 'reporte');
   assert.ok(pdfTitleRes.restored.includes('Simple Pad'));
 
+  const importSecurity = await run(async () => {
+    window.__imp_xss = 0;
+    const hasCsp = Boolean(document.querySelector('meta[http-equiv="Content-Security-Policy"]'));
+    const badConnHtml = `<div class="diagram-widget" data-diagram-id="d1" data-state='${JSON.stringify({
+      canvasW: 300, canvasH: 150,
+      shapes: [{ id: 's1', type: 'square', x: 10, y: 10, w: 60, h: 60, html: 'A' }, { id: 's2', type: 'square', x: 120, y: 10, w: 60, h: 60, html: 'B' }],
+      connectors: [{ id: 'c1', from: 's1', to: 's2', type: 'arrow"><img src=x onerror=window.__imp_xss++><x y="' }]
+    })}'></div>`;
+    const badLangHtml = `<div class="code-widget" data-code-id="c1" data-state='${JSON.stringify({
+      lang: '<img src=x onerror=window.__imp_xss++>', code: 'hi'
+    })}'></div>`;
+    const badNotaflowPayload = `<div class="table-widget" data-table-id="t1" data-state='${JSON.stringify({
+      headers: ['<img src=x onerror=window.__imp_xss++>H'], rows: [['ok']]
+    })}'></div>`;
+    const tabsBefore = appState.tabs.length;
+    processOpenedFileContent('bad-conn.html', badConnHtml);
+    processOpenedFileContent('bad-lang.html', badLangHtml);
+    const badBackupConn = canOpenBackup({ tabs: [{ id: 'b1', title: 'b1.md', html: badConnHtml }] });
+    const badBackupLang = canOpenBackup({ tabs: [{ id: 'b2', title: 'b2.md', html: badLangHtml }] });
+    const txtWithFmt = 'Nota\n<!--NOTAFLOW_FMT_V1:' + encodeUtf8Base64(badNotaflowPayload) + '-->';
+    processOpenedFileContent('evil.txt', txtWithFmt);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    return {
+      hasCsp,
+      badBackupConn,
+      badBackupLang,
+      xss: window.__imp_xss,
+      hasImgAfterNotaflow: Boolean(getActiveEditor().querySelector('.table-widget img')),
+      rejectedHtmlCount: appState.tabs.length === tabsBefore + 1
+    };
+  });
+  assert.deepEqual(importSecurity, {
+    hasCsp: true,
+    badBackupConn: false,
+    badBackupLang: false,
+    xss: 0,
+    hasImgAfterNotaflow: false,
+    rejectedHtmlCount: true
+  }, 'Importaciones HTML/JSON/TXT deben validar tipos de widget y sanitizar data-state');
+
   const {spawnSync} = require('node:child_process');
   const fs = require('node:fs');
   const path = require('node:path');
@@ -310,9 +350,9 @@ async function testNativeFiles() {
   app.disableHardwareAcceleration();
   const original = path.join(root, 'prueba.JSON');
   const renamed = path.join(root, 'como.txt');
-  let opened = original, target = renamed, dialogs = 0;
+  let opened = original, target = renamed, dialogs = 0, cancelSave = false;
   dialog.showOpenDialog = async () => ({canceled:false, filePaths:[opened]});
-  dialog.showSaveDialog = async () => { dialogs++; return {canceled:false, filePath:target}; };
+  dialog.showSaveDialog = async () => { dialogs++; return cancelSave ? {canceled:true} : {canceled:false, filePath:target}; };
   const created = once(app,'browser-window-created');
   await app.whenReady();
   session.defaultSession.webRequest.onBeforeRequest({urls:['http://*/*','https://*/*']}, (_details,next)=>next({cancel:true}));
@@ -363,6 +403,16 @@ async function testNativeFiles() {
   await run(() => triggerOpenFile());
   assert.equal(await run(() => appState.tabs.length), tabsBeforeBinary);
   assert.match(await run(() => notepadToastText.textContent), /binar/i);
+  // BUG-09 & BUG-10: dialog:saveFile must reject undefined opts and require showSaveDialog for unauthorized paths
+  const unauthorized = path.join(root, 'unauthorized.sh');
+  cancelSave = true;
+  const undefRes = await run(() => window.simplePadDesktop.saveFile(undefined));
+  assert.equal(undefRes.canceled, true);
+  const unauthRes = await run((p) => window.simplePadDesktop.saveFile({ filePath: p, defaultName: 'x.md', content: 'PWNED', ext: 'md' }), unauthorized);
+  assert.equal(unauthRes.canceled, true);
+  assert.equal(dialogs, 3);
+  await assert.rejects(() => fs.stat(unauthorized), 'No debe escribir silenciosamente en rutas no autorizadas');
+  assert.equal(wc.getLastWebPreferences().sandbox, true, 'Electron renderer debe ejecutarse con sandbox: true');
 }
 
 if (process.env.SIMPLEPAD_NATIVE_EXPORT_QA === '1') {
