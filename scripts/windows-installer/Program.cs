@@ -28,15 +28,28 @@ namespace SimplePadSetup {
                 if (!Environment.Is64BitOperatingSystem) throw new IOException("Esta edición de Simple Pad requiere Windows de 64 bits.");
                 var installation = Installation.ForCurrentUser();
 #if UNINSTALLER
-                if (!args.Contains("/worker")) {
+                bool isWorkerArg = args.Any(a => a.Equals("/worker", StringComparison.OrdinalIgnoreCase));
+                if (!isWorkerArg) {
+                    try { Environment.CurrentDirectory = Path.GetTempPath(); } catch {}
                     string temp = Path.Combine(Path.GetTempPath(), "SimplePad-Uninstall-" + Guid.NewGuid().ToString("N") + ".exe");
                     File.Copy(Application.ExecutablePath, temp);
-                    Process.Start(new ProcessStartInfo(temp, "/worker " + Process.GetCurrentProcess().Id + (silent ? " /S" : "")) { UseShellExecute=false });
+                    int parentPid = silent ? 0 : Process.GetCurrentProcess().Id;
+                    var psi = new ProcessStartInfo(temp, "/worker " + parentPid + (silent ? " /S" : "")) {
+                        UseShellExecute = false,
+                        WorkingDirectory = Path.GetTempPath()
+                    };
+                    using (var worker = Process.Start(psi)) {
+                        if (worker == null) return 1;
+                        if (silent) {
+                            worker.WaitForExit();
+                            return worker.ExitCode;
+                        }
+                    }
                     return 0;
                 }
                 isWorker = true;
                 int parent;
-                if (args.Length > 1 && Int32.TryParse(args[1], out parent)) {
+                if (args.Length > 1 && Int32.TryParse(args[1], out parent) && parent > 0) {
                     try { using (var p = Process.GetProcessById(parent)) p.WaitForExit(10000); }
                     catch (ArgumentException) {}
                 }

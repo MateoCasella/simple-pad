@@ -71,6 +71,8 @@ try {
     $version = (Get-Content -LiteralPath (Join-Path $src 'package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
     $entry = $registry.OpenSubKey($arpKey)
     Assert-Check ($entry.GetValue('DisplayVersion') -eq $version -and $entry.GetValue('InstallLocation') -eq $target) 'Registro de Windows incorrecto'
+    $expectedQuiet = '"' + (Join-Path $target 'Uninstall Simple Pad.exe') + '" /S'
+    Assert-Check ($entry.GetValue('QuietUninstallString') -eq $expectedQuiet) 'QuietUninstallString incorrecto'
     $entry.Close()
     $pointsTo = $asm.GetType('SimplePadSetup.Shortcut').GetMethod('PointsTo', [Reflection.BindingFlags]'NonPublic,Static')
     Assert-Check ($pointsTo.Invoke($null, [object[]]@([string]$launcher, [string]$program))) 'El acceso del menú Inicio tiene un destino incorrecto'

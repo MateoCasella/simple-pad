@@ -155,6 +155,28 @@ module.exports = async function testExports({ run, reload, window }) {
   assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
   assert.ok(pdf.length > 2000);
   assert.deepEqual(await run(() => window.testPrinted), [results.codeText, 'A|B', 3, 0]);
+  // BUG-11, BUG-26, BUG-27
+  const exportAlta = await run(() => {
+    const hasScopedPrintRule = [...document.querySelectorAll('style')].some(s =>
+      s.textContent.includes('body:has(> #printedNote) > :not(#printedNote)')
+    );
+    createNewTab();
+    const keepId = getActiveTab().id;
+    getActiveTab().title = 'MyImportantWork.md';
+    processOpenedFileContent('api_config.json', '{"tabs":[{"id":"home","title":"Home Tab","html":"<p>Dashboard</p>"}]}');
+    const apiConfigOpenedAsNote = getActiveTab().title === 'api_config.json' && appState.tabs.some(t => t.id === keepId);
+    processOpenedFileContent('partial.json', '{"tabs":[{"id":"1","html":"<b>no title</b>"}]}');
+    const partialOpenedAsNote = getActiveTab().title === 'partial.json' && !/inválidos/i.test(notepadToastText.textContent);
+    const cleaned = sanitizeImportedHtml('<div style="position:fixed;inset:0;z-index:99999;background:red">SPOOF</div>');
+    const cssSafe = !/position\s*:/i.test(cleaned) && !/z-index/i.test(cleaned) && !/inset/i.test(cleaned);
+    return { hasScopedPrintRule, apiConfigOpenedAsNote, partialOpenedAsNote, cssSafe };
+  });
+  assert.deepEqual(exportAlta, {
+    hasScopedPrintRule: true,
+    apiConfigOpenedAsNote: true,
+    partialOpenedAsNote: true,
+    cssSafe: true
+  }, 'BUG-11/BUG-26/BUG-27');
   const roundtrip = await run(async () => {
     const widget = (kind, state) => {
       const el = document.createElement('div');
@@ -403,6 +425,27 @@ async function testNativeFiles() {
   await run(() => triggerOpenFile());
   assert.equal(await run(() => appState.tabs.length), tabsBeforeBinary);
   assert.match(await run(() => notepadToastText.textContent), /binar/i);
+  // BUG-37: UTF-16LE, UTF-16BE y UTF-8 con BOM se abren correctamente sin caracteres U+FEFF
+  const utf16Text = 'Hola mundo\nSimple Pad';
+  const utf16leFile = path.join(root, 'nota-utf16le.txt');
+  await fs.writeFile(utf16leFile, Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(utf16Text, 'utf16le')]));
+  opened = utf16leFile;
+  await run(() => triggerOpenFile());
+  assert.equal(await run(() => getPlainTextFromEditor()), utf16Text, 'BUG-37 UTF-16LE');
+  const utf16beBody = Buffer.from(utf16Text, 'utf16le');
+  for (let i = 0; i < utf16beBody.length; i += 2) { const t = utf16beBody[i]; utf16beBody[i] = utf16beBody[i + 1]; utf16beBody[i + 1] = t; }
+  const utf16beFile = path.join(root, 'nota-utf16be.txt');
+  await fs.writeFile(utf16beFile, Buffer.concat([Buffer.from([0xFE, 0xFF]), utf16beBody]));
+  opened = utf16beFile;
+  await run(() => triggerOpenFile());
+  assert.equal(await run(() => getPlainTextFromEditor()), utf16Text, 'BUG-37 UTF-16BE');
+  const utf8BomFile = path.join(root, 'nota-utf8bom.txt');
+  await fs.writeFile(utf8BomFile, Buffer.concat([Buffer.from([0xEF, 0xBB, 0xBF]), Buffer.from(utf16Text, 'utf8')]));
+  opened = utf8BomFile;
+  await run(() => triggerOpenFile());
+  const utf8BomContent = await run(() => getPlainTextFromEditor());
+  assert.equal(utf8BomContent, utf16Text, 'BUG-37 UTF-8 BOM');
+  assert.equal(utf8BomContent.charCodeAt(0) === 0xFEFF, false, 'BUG-37 sin U+FEFF');
   // BUG-09 & BUG-10: dialog:saveFile must reject undefined opts and require showSaveDialog for unauthorized paths
   const unauthorized = path.join(root, 'unauthorized.sh');
   cancelSave = true;

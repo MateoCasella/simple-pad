@@ -71,16 +71,34 @@
       return true;
     }
 
+    function looksLikeSimplePadBackup(backup) {
+      if (!backup || typeof backup !== 'object' || Array.isArray(backup) || !Array.isArray(backup.tabs)) return false;
+      const noteLike = note => note && typeof note === 'object' && !Array.isArray(note);
+      if (!backup.tabs.every(noteLike)) return false;
+      const sessionKeys = [
+        'exportedAt', 'activeTabId', 'trash', 'darkMode', 'zoomPercent', 'lang',
+        'personalDictionary', 'spellingMode', 'showSpellingUnderlines',
+        'wordWrap', 'wordAutocomplete', 'showStatusBar', 'tokenProfile',
+        'splitView', 'splitTabId'
+      ];
+      const hasSessionMarker = sessionKeys.some(key => key in backup);
+      const hasNoteMarker = backup.tabs.some(note =>
+        'filePath' in note || 'versionKey' in note || 'diskCheckpoint' in note || 'ignoredWords' in note
+      );
+      if (!hasSessionMarker && !hasNoteMarker) return false;
+      if (backup.tabs.length > 0 && !('exportedAt' in backup || 'trash' in backup || 'activeTabId' in backup)) {
+        if (!backup.tabs.every(note => 'id' in note && 'title' in note && 'html' in note)) return false;
+      }
+      return true;
+    }
+
     function processOpenedFileContent(fileName, content, filePath = null) {
       const text = String(content || '');
       const isJson = /\.json$/i.test(fileName);
       if (isJson) {
         let backup;
         try { backup = JSON.parse(text); } catch (_) { /* Preserve unfinished JSON as a text note. */ }
-        const noteLike = note => note && typeof note === 'object' && !Array.isArray(note);
-        if (backup && Array.isArray(backup.tabs) && (
-            backup.tabs.some(note => noteLike(note) && 'html' in note) ||
-            (('exportedAt' in backup || 'trash' in backup) && backup.tabs.every(noteLike)))) {
+        if (looksLikeSimplePadBackup(backup)) {
           if (!canOpenBackup(backup)) {
             showToast('El respaldo tiene datos inválidos. Tu sesión sigue abierta.');
             return;

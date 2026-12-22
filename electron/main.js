@@ -84,51 +84,118 @@ function isTrustedSender(event) {
   return Boolean(mainWindow && !mainWindow.isDestroyed() && event && event.sender === mainWindow.webContents);
 }
 
+function hasAlignedUtf16NullPair(body) {
+  const limit = Math.min(body.length - (body.length % 2), 8192);
+  for (let i = 0; i < limit; i += 2) {
+    if (body[i] === 0 && body[i + 1] === 0) return true;
+  }
+  return false;
+}
+
+function decodeNoteBuffer(buf, fileName) {
+  if (buf.length >= 2 && buf[0] === 0xFF && buf[1] === 0xFE) {
+    const body = buf.subarray(2);
+    if (body.length % 2 !== 0 || hasAlignedUtf16NullPair(body)) return { error: 'binary', fileName };
+    return { content: new TextDecoder('utf-16le').decode(body) };
+  }
+  if (buf.length >= 2 && buf[0] === 0xFE && buf[1] === 0xFF) {
+    const body = buf.subarray(2);
+    if (body.length % 2 !== 0 || hasAlignedUtf16NullPair(body)) return { error: 'binary', fileName };
+    return { content: new TextDecoder('utf-16be').decode(body) };
+  }
+  if (buf.length >= 3 && buf[0] === 0xEF && buf[1] === 0xBB && buf[2] === 0xBF) {
+    const body = buf.subarray(3);
+    if (body.subarray(0, Math.min(body.length, 8192)).includes(0)) return { error: 'binary', fileName };
+    return { content: body.toString('utf8') };
+  }
+  if (buf.subarray(0, Math.min(buf.length, 8192)).includes(0)) return { error: 'binary', fileName };
+  return { content: buf.toString('utf8') };
+}
+
 async function readNoteFile(filePath) {
-  const fileName = path.basename(filePath);
+  let fileName = '';
   try {
-    const stat = await fs.stat(filePath);
-    if (!stat.isFile()) return { error: 'read', fileName };
-    if (stat.size > MAX_NOTE_BYTES) return { error: 'too-large', maxMB: 20, fileName };
-    if (stat.size > 0) {
-      const sampleSize = Math.min(8192, stat.size);
-      const buf = Buffer.alloc(sampleSize);
-      const handle = await fs.open(filePath, 'r');
-      let bytesRead = 0;
-      try {
-        const res = await handle.read(buf, 0, sampleSize, 0);
-        bytesRead = res.bytesRead;
-      } finally {
-        await handle.close();
+    if (typeof filePath !== 'string' || !filePath.trim()) return { error: 'read', fileName: '' };
+    fileName = path.basename(filePath);
+    const handle = await fs.open(filePath, 'r');
+    let buf;
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) return { error: 'read', fileName };
+      if (stat.size > MAX_NOTE_BYTES) return { error: 'too-large', maxMB: 20, fileName };
+      const chunks = [];
+      const chunkSize = 64 * 1024;
+      let totalRead = 0;
+      while (true) {
+        const scratch = Buffer.allocUnsafe(chunkSize);
+        const { bytesRead } = await handle.read(scratch, 0, chunkSize, totalRead);
+        if (bytesRead === 0) break;
+        totalRead += bytesRead;
+        if (totalRead > MAX_NOTE_BYTES) return { error: 'too-large', maxMB: 20, fileName };
+        chunks.push(bytesRead === chunkSize ? scratch : scratch.subarray(0, bytesRead));
       }
-      if (buf.subarray(0, bytesRead).includes(0)) {
-        return { error: 'binary', fileName };
-      }
+      buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, totalRead);
+    } finally {
+      await handle.close();
     }
-    const content = await fs.readFile(filePath, 'utf-8');
+    const decoded = decodeNoteBuffer(buf, fileName);
+    if (decoded.error) return decoded;
     return {
       canceled: false,
       filePath,
       fileName,
-      content
+      content: decoded.content
     };
   } catch (_) {
     return { error: 'read', fileName };
   }
 }
 
-function writeNoteFile(destination, content) {
-  const key = path.resolve(destination).toLowerCase();
+function normalizeWriteQueueKey(filePath) {
+  const resolved = path.resolve(filePath);
+  return (process.platform === 'win32' || process.platform === 'darwin')
+    ? resolved.toLowerCase()
+    : resolved;
+}
+
+async function resolveWritableTarget(destination) {
+  let lst = null;
+  try {
+    lst = await fs.lstat(destination);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  if (lst) {
+    if (lst.isSymbolicLink()) {
+      const target = await fs.realpath(destination);
+      const st = await fs.stat(target);
+      if (!st.isFile()) {
+        throw Object.assign(new Error('Target is not a regular file'), { code: st.isDirectory() ? 'EISDIR' : 'EINVAL' });
+      }
+      return { target, stat: st };
+    }
+    if (!lst.isFile()) {
+      throw Object.assign(new Error('Destination is not a regular file'), { code: lst.isDirectory() ? 'EISDIR' : 'EINVAL' });
+    }
+    const target = await fs.realpath(destination);
+    return { target, stat: lst };
+  }
+  const realParent = await fs.realpath(path.dirname(destination));
+  return { target: path.join(realParent, path.basename(destination)), stat: null };
+}
+
+async function writeNoteFile(destination, content) {
+  const { target } = await resolveWritableTarget(destination);
+  const key = normalizeWriteQueueKey(target);
   const previous = fileWrites.get(key) || Promise.resolve();
   const write = previous.catch(() => {}).then(async () => {
-    const target = await fs.realpath(destination).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-      return destination;
-    });
     const temporary = path.join(path.dirname(target), '.simplepad-' + randomUUID() + '.tmp');
     let mode;
     try {
       const stat = await fs.stat(target);
+      if (!stat.isFile()) {
+        throw Object.assign(new Error('Target is not a regular file'), { code: stat.isDirectory() ? 'EISDIR' : 'EINVAL' });
+      }
       mode = stat.mode;
       await fs.access(target, require('fs').constants.W_OK);
     } catch (error) { if (error.code !== 'ENOENT') throw error; }

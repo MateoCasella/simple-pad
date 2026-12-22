@@ -227,13 +227,14 @@
       const containers = [
         '#menuArchivo', '#menuEdicion', '#menuFormato', '#menuVer', '#menuAyuda', '#aboutDialog', '#sessionSaveWarning',
         '#menuTextFormats', '#menuListTypes', '#menuInsertWidgets',
-        '#menuFindHighlight', '#tabContextMenu', '#splitPaneContainer', '#renameTabModal', '#scienceCommandsModal',
+        '#menuFindHighlight', '#tabContextMenu', '#splitPaneContainer > div:first-child', '#renameTabModal', '#scienceCommandsModal',
         '#tokenCalculatorPopover', '#findReplaceBar', '#trashModal', '#globalSearchModal', '#shortcutsGuideModal'
       ];
       containers.forEach(sel => {
         const root = document.querySelector(sel);
         if (!root) return;
         root.querySelectorAll('span, div, button, th, label, kbd, h2, h3, p').forEach(el => {
+          if (el.closest('#liveSheetEditor, #splitSheetEditor, [contenteditable="true"], .code-widget, .table-widget, .diagram-widget, .math-widget')) return;
           // Only leaf text elements (no child elements)
           if (el.children.length > 0) return;
           const raw = (el.textContent || '').trim();

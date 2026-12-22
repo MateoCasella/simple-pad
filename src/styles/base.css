@@ -382,6 +382,11 @@
       border-color: #0284c7;
       box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
     }
+    .diagram-canvas-scroll {
+      width: 100%;
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
     .diagram-canvas {
       position: relative;
       width: 100%;
@@ -626,7 +631,9 @@
       #tabContextMenu, #diagramContextMenu, #renameTabModal, #trashModal,
       #tokenCalculatorPopover, #globalSearchModal, #notepadToast, #appLoadingSplash,
       .diagram-toolbar, .btn-add-col, .btn-del-col, .btn-add-row, .btn-del-row,
-      .btn-copy-table, .btn-remove-table, .code-widget button {
+      .btn-copy-table, .btn-remove-table, .code-widget button, .math-widget button,
+      .diagram-board-resizer, .diagram-board-resizer-bottom, .diagram-board-resizer-right,
+      #splitPaneContainer > div:first-child {
         display: none !important;
       }
       main, #sheetScrollWrapper {

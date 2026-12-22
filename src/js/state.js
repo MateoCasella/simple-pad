@@ -123,10 +123,19 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
 
     function scheduleHistorySnapshot(tabId, immediate) {
       if (isRestoringHistory || !tabId) return;
-      const editor = getActiveEditor();
+      const activeEd = getActiveEditor();
+      const liveEd = document.getElementById('liveSheetEditor');
+      const splitEd = document.getElementById('splitSheetEditor');
+      const editor = (activeEd && activeEd.dataset.tabId === tabId)
+        ? activeEd
+        : (liveEd && liveEd.dataset.tabId === tabId)
+          ? liveEd
+          : (splitEd && appState.splitView && splitEd.dataset.tabId === tabId)
+            ? splitEd
+            : null;
       const tab = appState.tabs.find(t => t.id === tabId);
-      if (!editor || !tab) return;
-      const html = editor.innerHTML;
+      if (!tab) return;
+      const html = editor ? editor.innerHTML : (tab.html || '');
       const previous = pendingHistory.get(tabId);
       if (previous) clearTimeout(previous.timer);
       const hist = getTabHistory(tabId);
@@ -150,7 +159,18 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       if (!pending) return;
       clearTimeout(pending.timer);
       pendingHistory.delete(tabId);
+      if (!appState.tabs.some(t => t.id === tabId)) return;
       recordHistorySnapshotNow(tabId, pending.html);
+    }
+
+    function clearTabHistory(tabId) {
+      if (!tabId) return;
+      const pending = pendingHistory.get(tabId);
+      if (pending) {
+        clearTimeout(pending.timer);
+        pendingHistory.delete(tabId);
+      }
+      delete tabHistory[tabId];
     }
 
     function resetSessionHistory() {
@@ -388,6 +408,61 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       return null;
     }
 
+    const NOTE_WIDGET_ID_ATTRS = {
+      'diagram-widget': 'data-diagram-id',
+      'table-widget': 'data-table-id',
+      'code-widget': 'data-code-id',
+      'math-widget': 'data-math-id'
+    };
+
+    function collectWidgetIdsFromTabs(tabs) {
+      const ids = new Set();
+      if (!Array.isArray(tabs)) return ids;
+      for (const tab of tabs) {
+        if (!tab?.html || !tab.html.includes('-widget')) continue;
+        const tmpl = document.createElement('template');
+        tmpl.innerHTML = tab.html;
+        for (const [cls, attr] of Object.entries(NOTE_WIDGET_ID_ATTRS)) {
+          for (const el of tmpl.content.querySelectorAll('.' + cls)) {
+            const val = el.getAttribute(attr);
+            if (val) ids.add(val);
+          }
+        }
+      }
+      return ids;
+    }
+
+    function noteHtmlHasCollidingWidgetId(html, existingIds) {
+      if (!html || !html.includes('-widget') || !existingIds || !existingIds.size) return false;
+      const tmpl = document.createElement('template');
+      tmpl.innerHTML = html;
+      for (const [cls, attr] of Object.entries(NOTE_WIDGET_ID_ATTRS)) {
+        for (const el of tmpl.content.querySelectorAll('.' + cls)) {
+          const val = el.getAttribute(attr);
+          if (val && existingIds.has(val)) return true;
+        }
+      }
+      return false;
+    }
+
+    function renewNoteWidgetIds(html) {
+      if (!html || !html.includes('-widget')) return html || '';
+      const tmpl = document.createElement('template');
+      tmpl.innerHTML = html;
+      const prefixMap = {
+        'diagram-widget': 'diag',
+        'table-widget': 'tbl',
+        'code-widget': 'code',
+        'math-widget': 'math'
+      };
+      for (const [cls, attr] of Object.entries(NOTE_WIDGET_ID_ATTRS)) {
+        for (const el of tmpl.content.querySelectorAll('.' + cls)) {
+          el.setAttribute(attr, `${prefixMap[cls]}-${crypto.randomUUID()}`);
+        }
+      }
+      return tmpl.innerHTML;
+    }
+
     function commitSessionChanges(base, local, stored, revision) {
       const merged = { ...local };
       const recovered = [];
@@ -412,6 +487,41 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       if (!sameSessionValue(appState.personalDictionary, merged.personalDictionary)) {
         appState.personalDictionary = merged.personalDictionary;
         shouldRefreshSpelling = true;
+      }
+      if (Object.hasOwn(merged, 'spellingMode') && merged.spellingMode !== appState.spellingMode) {
+        appState.spellingMode = ['off', 'suggest', 'correct'].includes(merged.spellingMode) ? merged.spellingMode : 'correct';
+        appState.autocorrect = appState.spellingMode === 'correct';
+        shouldRefreshSpelling = true;
+      } else if (Object.hasOwn(merged, 'autocorrect') && Boolean(merged.autocorrect) !== Boolean(appState.autocorrect)) {
+        appState.autocorrect = Boolean(merged.autocorrect);
+        shouldRefreshSpelling = true;
+      }
+      if (Object.hasOwn(merged, 'darkMode') && Boolean(merged.darkMode) !== Boolean(appState.darkMode)) {
+        appState.darkMode = Boolean(merged.darkMode);
+        if (typeof applyTheme === 'function') applyTheme();
+      }
+      if (Object.hasOwn(merged, 'lang')) {
+        const nextLang = merged.lang === 'en' ? 'en' : 'es';
+        if (nextLang !== appState.lang) {
+          appState.lang = nextLang;
+          if (typeof applyLanguage === 'function') applyLanguage(appState.lang, true);
+        }
+      }
+      let shouldRefreshVisuals = false;
+      for (const key of ['zoomPercent', 'wordWrap', 'wordAutocomplete', 'showStatusBar']) {
+        if (Object.hasOwn(merged, key) && !sameSessionValue(appState[key], merged[key])) {
+          appState[key] = merged[key];
+          shouldRefreshVisuals = true;
+        }
+      }
+      const profileEl = document.getElementById('tokenCalcProfile');
+      if (profileEl && typeof merged.tokenProfile === 'string' && profileEl.value !== merged.tokenProfile) {
+        profileEl.value = merged.tokenProfile;
+        shouldRefreshVisuals = true;
+      }
+      if (shouldRefreshVisuals) {
+        if (typeof applyVisualPreferences === 'function') applyVisualPreferences();
+        if (typeof updateCursorMetrics === 'function') updateCursorMetrics({ skipSaveSelection: true });
       }
       const previousTabs = appState.tabs;
       const previousActiveId = appState.activeTabId;
@@ -445,9 +555,28 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       // Independent renderer processes can read the same value before either writes.
       // Serialize retries. Also verify if a delayed write arrives after our first check.
       const check = () => {
+        if (write.revision !== sessionRevision) return;
         const stored = readStoredSession();
         if (stored && !(stored._writers?.[sessionWriter] >= write.revision)) {
-          commitSessionChanges(write.base, write.local, stored, write.revision);
+          let localToCommit = write.local;
+          const liveEd = document.getElementById('liveSheetEditor');
+          const splitEd = document.getElementById('splitSheetEditor');
+          const mountedEditors = [liveEd, appState.splitView ? splitEd : null].filter(Boolean);
+          const hasUnflushedDom = mountedEditors.some(ed => {
+            if (!ed.dataset?.tabId) return false;
+            const localTab = write.local.tabs?.find(t => t.id === ed.dataset.tabId);
+            return Boolean(localTab && ed.innerHTML !== localTab.html);
+          });
+          if (saveStorageTimer !== null || hasUnflushedDom) {
+            for (const ed of mountedEditors) {
+              if (!ed.dataset?.tabId) continue;
+              const memTab = appState.tabs.find(t => t.id === ed.dataset.tabId);
+              if (memTab && memTab.html !== ed.innerHTML) memTab.html = ed.innerHTML;
+            }
+            localToCommit = structuredClone(getSessionSnapshot());
+            write.local = localToCommit;
+          }
+          commitSessionChanges(write.base, localToCommit, stored, write.revision);
         }
       };
       if (navigator.locks) return navigator.locks.request(STORAGE_KEY, check);

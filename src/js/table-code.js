@@ -571,12 +571,47 @@
       `;
 
       const ta = widget.querySelector('textarea.code-input-layer');
+      const pre = widget.querySelector('.code-highlight-layer');
       if (ta) {
         ta.value = st.code;
-        autoResizeCodeTextarea(ta, widget.querySelector('.code-highlight-layer'));
+        if (pre) {
+          ta.addEventListener('scroll', () => {
+            pre.scrollTop = ta.scrollTop;
+            pre.scrollLeft = ta.scrollLeft;
+          });
+        }
+        autoResizeCodeTextarea(ta, pre);
       }
+      observeCodeWidgetResize(widget);
       restoreCodeFindMarks(widget);
     }
+
+    const codeWidgetResizeObserver = (typeof ResizeObserver === 'function')
+      ? new ResizeObserver(entries => {
+          for (const entry of entries) {
+            const widget = entry.target;
+            const ta = widget.querySelector('textarea.code-input-layer');
+            const pre = widget.querySelector('.code-highlight-layer');
+            if (ta && ta.isConnected) {
+              autoResizeCodeTextarea(ta, pre);
+            }
+          }
+        })
+      : null;
+
+    function observeCodeWidgetResize(widget) {
+      if (codeWidgetResizeObserver && widget) {
+        codeWidgetResizeObserver.observe(widget);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      document.querySelectorAll('.code-widget').forEach(widget => {
+        const ta = widget.querySelector('textarea.code-input-layer');
+        const pre = widget.querySelector('.code-highlight-layer');
+        if (ta) autoResizeCodeTextarea(ta, pre);
+      });
+    });
 
     function autoResizeCodeTextarea(ta, pre) {
       ta.style.height = 'auto';

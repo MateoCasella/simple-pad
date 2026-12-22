@@ -201,7 +201,7 @@
   <style>
     #printedNote { display: none; }
     @media print {
-      body > :not(#printedNote) { display: none !important; }
+      body:has(> #printedNote) > :not(#printedNote) { display: none !important; }
       #printedNote { display: block !important; margin: 0; padding: 0; }
     }
   </style>

@@ -7,9 +7,22 @@
       { id: 'none', label: 'Sin flechas', symbol: '—' }
     ];
 
-    function getDiagramRuntime(diagId) {
-      if (!diagramRuntime[diagId]) {
-        diagramRuntime[diagId] = {
+    function resolveDiagramPane(paneOrWidget) {
+      if (paneOrWidget === 'split' || paneOrWidget === 'live') return paneOrWidget;
+      if (paneOrWidget && typeof paneOrWidget.closest === 'function') {
+        return paneOrWidget.closest('#splitSheetEditor') ? 'split' : 'live';
+      }
+      return (typeof editingSplitPane !== 'undefined' && editingSplitPane && appState.splitView) ? 'split' : 'live';
+    }
+
+    function getDiagramRuntimeKey(diagId, paneOrWidget) {
+      return `${resolveDiagramPane(paneOrWidget)}:${diagId}`;
+    }
+
+    function getDiagramRuntime(diagId, paneOrWidget) {
+      const key = getDiagramRuntimeKey(diagId, paneOrWidget);
+      if (!diagramRuntime[key]) {
+        diagramRuntime[key] = {
           connectMode: false,
           connectType: 'arrow',
           connectSourceId: null,
@@ -19,7 +32,7 @@
           openDropdown: null
         };
       }
-      return diagramRuntime[diagId];
+      return diagramRuntime[key];
     }
 
     function parseDiagramState(widget) {
@@ -108,7 +121,7 @@
       if (!svg) return;
       const diagId = widget.getAttribute('data-diagram-id');
       if (!isValidSafeId(diagId)) return;
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       const paneSuffix = widget.closest('#splitSheetEditor') ? '-s' : '-l';
       const markerId = `arrow-${escapeHtmlAttr(diagId)}${paneSuffix}`;
 
@@ -184,17 +197,21 @@
       });
     }
 
-    function setActiveDiagramFocus(diagId) {
+    function setActiveDiagramFocus(diagId, paneOrWidget) {
       appState.activeDiagramId = diagId;
+      appState.activeDiagramPane = diagId ? resolveDiagramPane(paneOrWidget) : null;
       document.querySelectorAll('.diagram-widget').forEach(w => {
-        w.classList.toggle('widget-focused', w.getAttribute('data-diagram-id') === diagId);
+        const matches = Boolean(diagId) &&
+          w.getAttribute('data-diagram-id') === diagId &&
+          resolveDiagramPane(w) === appState.activeDiagramPane;
+        w.classList.toggle('widget-focused', matches);
       });
     }
 
     function enterShapeTextEditing(diagId, shapeId) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.selectedShapeId = shapeId;
       rt.editingShapeId = shapeId;
       rt.selectedConnectorId = null;
@@ -217,14 +234,25 @@
       }
     }
 
+    function diagramMinBoardSize(stateObj) {
+      let minW = 280, minH = 160;
+      for (const shape of stateObj?.shapes || []) {
+        const dim = getShapeDimensions(shape);
+        minW = Math.max(minW, (Number(shape.x) || 0) + dim.w + 12);
+        minH = Math.max(minH, (Number(shape.y) || 0) + dim.h + 12);
+      }
+      return { minW: Math.round(minW), minH: Math.round(minH) };
+    }
+
     function resizeDiagramBoard(diagId, deltaW, deltaH) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
       const stateObj = parseDiagramState(widget);
+      const { minW, minH } = diagramMinBoardSize(stateObj);
       const currentW = Number(stateObj.canvasW) || Math.round(widget.getBoundingClientRect().width) || 660;
       const currentH = Number(stateObj.canvasH) || 300;
-      stateObj.canvasW = Math.round(Math.min(3000, Math.max(280, currentW + deltaW)));
-      stateObj.canvasH = Math.round(Math.min(1800, Math.max(160, currentH + deltaH)));
+      stateObj.canvasW = Math.round(Math.min(3000, Math.max(minW, currentW + deltaW)));
+      stateObj.canvasH = Math.round(Math.min(1800, Math.max(minH, currentH + deltaH)));
       saveDiagramState(widget, stateObj);
       mountDiagramWidget(widget);
       { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
@@ -427,9 +455,10 @@
       widget.setAttribute('tabindex', '-1');
 
       const stateObj = parseDiagramState(widget);
-      const rt = getDiagramRuntime(diagId);
-
-      const canvasHeight = Number(stateObj.canvasH) || 300;
+      const rt = getDiagramRuntime(diagId, widget);
+      const contentSize = diagramContentSize(stateObj);
+      const canvasWidth = Math.max(280, Number(stateObj.canvasW) || 660, contentSize.w);
+      const canvasHeight = Math.max(160, Number(stateObj.canvasH) || 300, contentSize.h);
       widget.style.width = '100%';
       widget.style.maxWidth = '100%';
 
@@ -502,10 +531,14 @@
           </div>
         </div>
 
-        <div class="diagram-canvas" style="height: ${canvasHeight}px;" onmousedown="handleDiagramCanvasMouseDown(event, '${diagId}')" oncontextmenu="openDiagramContextMenu(event, '${diagId}', 'canvas', null)">
-          <svg class="diagram-svg-layer absolute inset-0 w-full h-full pointer-events-auto"></svg>
-          <div class="diagram-shapes-layer absolute inset-0 w-full h-full pointer-events-none"></div>
-          <div class="diagram-board-resizer-bottom" style="right: 0;" onmousedown="startDiagramBoardResize(event, '${diagId}', 'y')"></div>
+        <div class="diagram-canvas-scroll">
+          <div class="diagram-canvas" style="height: ${canvasHeight}px; min-width: ${canvasWidth}px; width: 100%;" onmousedown="handleDiagramCanvasMouseDown(event, '${diagId}')" oncontextmenu="openDiagramContextMenu(event, '${diagId}', 'canvas', null)">
+            <svg class="diagram-svg-layer absolute inset-0 w-full h-full pointer-events-auto"></svg>
+            <div class="diagram-shapes-layer absolute inset-0 w-full h-full pointer-events-none"></div>
+            <div class="diagram-board-resizer-bottom" style="right: 14px;" onmousedown="startDiagramBoardResize(event, '${diagId}', 'y')"></div>
+            <div class="diagram-board-resizer-right" onmousedown="startDiagramBoardResize(event, '${diagId}', 'x')"></div>
+            <div class="diagram-board-resizer" onmousedown="startDiagramBoardResize(event, '${diagId}', 'xy')"></div>
+          </div>
         </div>
       `;
 
@@ -589,10 +622,6 @@
             textEl.setAttribute('contenteditable', 'false');
             textEl.blur();
             updateDiagramSelectionClasses(widget, diagId);
-          } else if ((ev.key === 'Backspace' || ev.key === 'Delete') && (textEl.innerText || '').trim() === '') {
-            ev.preventDefault();
-            ev.stopPropagation();
-            deleteSpecificShapeInDiagram(diagId, sh.id);
           }
         };
 
@@ -620,10 +649,10 @@
       if (ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = getDiagramWidgetById(diagId, ev.target);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.selectedShapeId = shapeId;
       updateDiagramSelectionClasses(widget, diagId);
 
@@ -652,9 +681,9 @@
       if (ev.button !== 0) return;
       ev.preventDefault();
       ev.stopPropagation();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = getDiagramWidgetById(diagId, ev.target);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
+      setActiveDiagramFocus(diagId, widget);
       const stateObj = parseDiagramState(widget);
       const canvasEl = widget.querySelector('.diagram-canvas');
       if (!canvasEl) return;
@@ -675,7 +704,7 @@
     }
 
     function updateDiagramSelectionClasses(widget, diagId) {
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       widget.querySelectorAll('.diagram-shape').forEach(el => {
         const sid = el.getAttribute('data-shape-id');
         el.classList.toggle('shape-selected', rt.selectedShapeId === sid);
@@ -696,8 +725,14 @@
       });
     }
 
-    function getDiagramWidgetById(diagId) {
-      return getActiveEditor().querySelector(`.diagram-widget[data-diagram-id="${diagId}"]`);
+    function getDiagramWidgetById(diagId, paneOrWidget) {
+      const targetPane = paneOrWidget ? resolveDiagramPane(paneOrWidget) : null;
+      if (targetPane) {
+        const root = document.getElementById(targetPane === 'split' ? 'splitSheetEditor' : 'liveSheetEditor');
+        const found = root?.querySelector(`.diagram-widget[data-diagram-id="${diagId}"]`);
+        if (found) return found;
+      }
+      return getActiveEditor()?.querySelector(`.diagram-widget[data-diagram-id="${diagId}"]`) || null;
     }
 
     function insertDiagramInSheet() {
@@ -748,7 +783,7 @@
       }
 
       mountDiagramWidget(widget);
-      setActiveDiagramFocus(diagId);
+      setActiveDiagramFocus(diagId, widget);
       handleLiveSheetInput();
       { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
       showToast('Pizarra insertada');
@@ -757,9 +792,9 @@
     function addShapeToDiagram(diagId, shapeType) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
+      setActiveDiagramFocus(diagId, widget);
       const stateObj = parseDiagramState(widget);
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       const defaultDim = getShapeDimensions(shapeType);
 
       const offset = (stateObj.shapes.length % 5) * 28;
@@ -791,8 +826,8 @@
     function toggleDiagramDropdown(diagId, menuName) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.openDropdown = rt.openDropdown === menuName ? null : menuName;
       mountDiagramWidget(widget);
     }
@@ -800,8 +835,8 @@
     function startDiagramConnectWithType(diagId, connType) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.connectType = connType || 'arrow';
       rt.connectMode = true;
       rt.connectSourceId = null;
@@ -820,11 +855,11 @@
     function selectDiagramConnector(ev, diagId, connId) {
       ev.preventDefault();
       ev.stopPropagation();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = getDiagramWidgetById(diagId, ev.target);
       if (!widget) return;
       widget.focus({ preventScroll: true });
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.selectedConnectorId = connId;
       rt.selectedShapeId = null;
       rt.editingShapeId = null;
@@ -836,12 +871,12 @@
       if (ev.button === 2) return;
       if (ev.target.closest('.diagram-shape') || ev.target.closest('.diagram-connector-group') || ev.target.closest('.diagram-board-resizer, .diagram-board-resizer-bottom, .diagram-board-resizer-right')) return;
       ev.stopPropagation();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = getDiagramWidgetById(diagId, ev.target);
       if (!widget) return;
       ev.preventDefault();
       widget.focus({ preventScroll: true });
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       rt.selectedShapeId = null;
       rt.selectedConnectorId = null;
       rt.editingShapeId = null;
@@ -858,10 +893,10 @@
       if (ev.button === 2) return;
       if (ev.target.closest('.diagram-shape-resize-handle') || ev.target.closest('.diagram-shape-resize-right') || ev.target.closest('.diagram-shape-resize-bottom')) return;
       ev.stopPropagation();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = getDiagramWidgetById(diagId, ev.target);
       if (!widget) return;
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
+      const rt = getDiagramRuntime(diagId, widget);
       const stateObj = parseDiagramState(widget);
 
       if (rt.editingShapeId === shapeId && !rt.connectMode) {
@@ -965,18 +1000,39 @@
         const isText = activeDrag.shape && activeDrag.shape.type === 'text';
         const minW = isText ? 28 : 48;
         const minH = isText ? 22 : 32;
+        const canvasEl = activeDrag.widget.querySelector('.diagram-canvas');
+        const boardLimitW = Math.max(
+          Number(activeDrag.stateObj.canvasW) || 660,
+          Math.round(canvasEl?.clientWidth || 0),
+          (Number(activeDrag.shape.x) || 0) + activeDrag.origW
+        );
+        const boardLimitH = Math.max(
+          Number(activeDrag.stateObj.canvasH) || 300,
+          Math.round(canvasEl?.clientHeight || 0),
+          (Number(activeDrag.shape.y) || 0) + activeDrag.origH
+        );
+        const maxW = Math.min(600, Math.max(minW, boardLimitW - (Number(activeDrag.shape.x) || 0) - 6));
+        const maxH = Math.min(480, Math.max(minH, boardLimitH - (Number(activeDrag.shape.y) || 0) - 6));
         if (ax === 'x' || ax === 'xy') {
-          activeDrag.shape.w = Math.round(Math.min(600, Math.max(minW, activeDrag.origW + dx)));
+          activeDrag.shape.w = Math.round(Math.min(maxW, Math.max(minW, activeDrag.origW + dx)));
           activeDrag.shapeEl.style.width = `${activeDrag.shape.w}px`;
         }
         if (ax === 'y' || ax === 'xy') {
-          activeDrag.shape.h = Math.round(Math.min(480, Math.max(minH, activeDrag.origH + dy)));
+          activeDrag.shape.h = Math.round(Math.min(maxH, Math.max(minH, activeDrag.origH + dy)));
           activeDrag.shapeEl.style.height = `${activeDrag.shape.h}px`;
         }
         renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
       } else if (activeDrag.mode === 'resize-board') {
-        activeDrag.stateObj.canvasH = Math.round(Math.min(1800, Math.max(160, activeDrag.origH + dy)));
-        activeDrag.canvasEl.style.height = `${activeDrag.stateObj.canvasH}px`;
+        const ax = activeDrag.axis || 'xy';
+        const { minW, minH } = diagramMinBoardSize(activeDrag.stateObj);
+        if (ax === 'x' || ax === 'xy') {
+          activeDrag.stateObj.canvasW = Math.round(Math.min(3000, Math.max(minW, activeDrag.origW + dx)));
+          activeDrag.canvasEl.style.minWidth = `${activeDrag.stateObj.canvasW}px`;
+        }
+        if (ax === 'y' || ax === 'xy') {
+          activeDrag.stateObj.canvasH = Math.round(Math.min(1800, Math.max(minH, activeDrag.origH + dy)));
+          activeDrag.canvasEl.style.height = `${activeDrag.stateObj.canvasH}px`;
+        }
         renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
       }
     });
@@ -997,12 +1053,19 @@
     function deleteSpecificShapeInDiagram(diagId, shapeId) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       const stateObj = parseDiagramState(widget);
       stateObj.shapes = stateObj.shapes.filter(s => s.id !== shapeId);
       stateObj.connectors = stateObj.connectors.filter(c => c.from !== shapeId && c.to !== shapeId);
       if (rt.selectedShapeId === shapeId) rt.selectedShapeId = null;
       if (rt.editingShapeId === shapeId) rt.editingShapeId = null;
+      if (rt.connectSourceId === shapeId) {
+        rt.connectSourceId = null;
+        rt.connectMode = false;
+      }
+      if (rt.selectedConnectorId && !stateObj.connectors.some(c => c.id === rt.selectedConnectorId)) {
+        rt.selectedConnectorId = null;
+      }
       appState.activeShapeContext = null;
       saveDiagramState(widget, stateObj);
       mountDiagramWidget(widget);
@@ -1013,7 +1076,7 @@
     function deleteSelectedInDiagram(diagId) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
-      const rt = getDiagramRuntime(diagId);
+      const rt = getDiagramRuntime(diagId, widget);
       const stateObj = parseDiagramState(widget);
 
       if (rt.selectedShapeId) {
@@ -1038,15 +1101,19 @@
     }
 
     function openDiagramContextMenu(ev, diagId, targetType, targetId) {
+      if (!isValidSafeId(diagId)) return;
+      const widget = getDiagramWidgetById(diagId, ev?.target);
+      if (!widget) return;
+      const rt = getDiagramRuntime(diagId, widget);
+      if ((targetType === 'shape' && rt.editingShapeId === targetId) ||
+          ev?.target?.closest?.('.diagram-shape-text[contenteditable="true"]')) {
+        return;
+      }
       ev.preventDefault();
       ev.stopPropagation();
-      if (!isValidSafeId(diagId)) return;
       closeAllMenus();
-      const widget = getDiagramWidgetById(diagId);
-      if (!widget) return;
       widget.focus({ preventScroll: true });
-      setActiveDiagramFocus(diagId);
-      const rt = getDiagramRuntime(diagId);
+      setActiveDiagramFocus(diagId, widget);
 
       const canvasEl = widget.querySelector('.diagram-canvas');
       const rect = canvasEl ? canvasEl.getBoundingClientRect() : { left: 0, top: 0 };

@@ -145,9 +145,20 @@
     function recoverTrashTab(item) {
       const id = typeof item.tabId === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(item.tabId) &&
         !appState.tabs.some(tab => tab.id === item.tabId) ? item.tabId : 'tab-' + crypto.randomUUID();
+      let html = item.html || '<div><br></div>';
+      const existingIds = typeof collectWidgetIdsFromTabs === 'function' ? collectWidgetIdsFromTabs(appState.tabs) : new Set();
+      const hasWidgetCollision = typeof noteHtmlHasCollidingWidgetId === 'function' && noteHtmlHasCollidingWidgetId(html, existingIds);
+      if ((id !== item.tabId || hasWidgetCollision) && typeof renewNoteWidgetIds === 'function') {
+        html = renewNoteWidgetIds(html);
+      }
+      const hasPathCollision = Boolean(item.filePath && appState.tabs.some(tab => tab.filePath && tab.filePath === item.filePath));
       return {
-        id, title: item.title || 'Restaurado.md', html: item.html || '<div><br></div>',
-        filePath: item.filePath || null, diskCheckpoint: item.diskCheckpoint, diskConflict: item.diskConflict,
+        id,
+        title: item.title || 'Restaurado.md',
+        html,
+        filePath: hasPathCollision ? null : (item.filePath || null),
+        diskCheckpoint: hasPathCollision ? undefined : item.diskCheckpoint,
+        diskConflict: hasPathCollision ? undefined : item.diskConflict,
         versionKey: item.versionKey || (item.tabId && id !== item.tabId ? item.tabId : undefined),
         ...(Array.isArray(item.ignoredWords) && item.ignoredWords.length ? { ignoredWords: [...item.ignoredWords] } : {})
       };
@@ -436,10 +447,44 @@
       if (editor) editor.focus();
     }
 
+    function reconcileClosedTabsState({ closedIds = [], wasActiveClosed = false, wasSplitClosed = false }) {
+      if (typeof clearTabHistory === 'function') {
+        for (const cid of closedIds) clearTabHistory(cid);
+      }
+      if (wasSplitClosed) {
+        if (appState.splitView) {
+          appState.splitTabId = appState.tabs.find(t => t.id !== appState.activeTabId)?.id || appState.tabs[0]?.id || null;
+        } else {
+          appState.splitTabId = null;
+        }
+        if (typeof editingSplitPane !== 'undefined' && editingSplitPane && typeof selectEditingPane === 'function') {
+          selectEditingPane(false);
+        }
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeDiagramPane = null;
+        appState.activeShapeContext = null;
+        closeCommandPalette();
+        closeWordAutocomplete();
+      } else if (wasActiveClosed) {
+        appState.savedRange = null;
+        appState.activeDiagramId = null;
+        appState.activeDiagramPane = null;
+        appState.activeShapeContext = null;
+        closeCommandPalette();
+        closeWordAutocomplete();
+      }
+    }
+
     function duplicateTabById(tabId) {
       const idx = appState.tabs.findIndex(t => t.id === tabId);
       if (idx === -1) return null;
+      if (typeof persistShapeTextIfActive === 'function') persistShapeTextIfActive();
       const source = appState.tabs[idx];
+      const liveEd = document.getElementById('liveSheetEditor');
+      const splitEd = document.getElementById('splitSheetEditor');
+      if (liveEd && liveEd.dataset.tabId === source.id) source.html = liveEd.innerHTML;
+      else if (splitEd && appState.splitView && splitEd.dataset.tabId === source.id) source.html = splitEd.innerHTML;
       const origTitle = source.title || 'Sin título.md';
       const extMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
       const ext = extMatch ? extMatch[1] : '';
@@ -452,10 +497,12 @@
         title = `${base} (${copyWord} ${n})${ext}`;
         n += 1;
       }
+      const rawHtml = source.html || '<div><br></div>';
       const copy = {
         id: 'tab-' + crypto.randomUUID(),
         title,
-        html: source.html || '<div><br></div>',
+        html: typeof renewNoteWidgetIds === 'function' ? renewNoteWidgetIds(rawHtml) : rawHtml,
+        versionKey: crypto.randomUUID(),
         ...(Array.isArray(source.ignoredWords) && source.ignoredWords.length ? { ignoredWords: [...source.ignoredWords] } : {})
       };
       closeCommandPalette();
@@ -464,6 +511,7 @@
       appState.activeTabId = copy.id;
       appState.savedRange = null;
       appState.activeDiagramId = null;
+      appState.activeDiagramPane = null;
       appState.activeShapeContext = null;
       saveTabsToStorage();
       renderAll();
@@ -487,6 +535,7 @@
       appState.activeTabId = newTab.id;
       appState.savedRange = null;
       appState.activeDiagramId = null;
+      appState.activeDiagramPane = null;
       appState.activeShapeContext = null;
       saveTabsToStorage();
       renderAll();
@@ -511,9 +560,7 @@
           html: '<div><br></div>'
         };
         appState.activeTabId = appState.tabs[0].id;
-        appState.savedRange = null;
-        appState.activeDiagramId = null;
-        appState.activeShapeContext = null;
+        reconcileClosedTabsState({ closedIds: [tabId], wasActiveClosed: true, wasSplitClosed: wasSplit });
         saveTabsToStorage();
         renderAll();
         const editor = document.getElementById('liveSheetEditor');
@@ -525,9 +572,7 @@
       if (wasActive) {
         const nextTab = appState.tabs[Math.min(idx, appState.tabs.length - 1)];
         appState.activeTabId = nextTab.id;
-        appState.savedRange = null;
-        appState.activeDiagramId = null;
-        appState.activeShapeContext = null;
+        reconcileClosedTabsState({ closedIds: [tabId], wasActiveClosed: true, wasSplitClosed: wasSplit });
         saveTabsToStorage();
         renderAll();
         scrollTabIntoView(appState.activeTabId);
@@ -536,6 +581,7 @@
         return;
       }
 
+      reconcileClosedTabsState({ closedIds: [tabId], wasActiveClosed: false, wasSplitClosed: wasSplit });
       saveTabsToStorage();
       renderTabsStrip();
       if (appState.splitView) renderSplitPane(wasSplit);
@@ -546,19 +592,23 @@
       if (!keep || appState.tabs.length <= 1) return;
       const prevActiveId = appState.activeTabId;
       const prevSplitId = appState.splitTabId;
+      const closedIds = [];
       appState.tabs.forEach((tab, idx) => {
-        if (tab.id !== keepTabId) pushTabToTrash(tab, idx);
+        if (tab.id !== keepTabId) {
+          closedIds.push(tab.id);
+          pushTabToTrash(tab, idx);
+        }
       });
       appState.tabs = [keep];
       appState.activeTabId = keep.id;
+      const wasActiveClosed = prevActiveId !== keep.id;
+      const wasSplitClosed = Boolean(prevSplitId && prevSplitId !== keep.id);
+      reconcileClosedTabsState({ closedIds, wasActiveClosed, wasSplitClosed });
       saveTabsToStorage();
-      if (prevActiveId === keep.id) {
+      if (!wasActiveClosed) {
         renderTabsStrip();
-        if (appState.splitView) renderSplitPane(prevSplitId !== keep.id);
+        if (appState.splitView) renderSplitPane(wasSplitClosed);
       } else {
-        appState.savedRange = null;
-        appState.activeDiagramId = null;
-        appState.activeShapeContext = null;
         renderAll();
         const editor = document.getElementById('liveSheetEditor');
         if (editor) editor.focus();
@@ -577,9 +627,7 @@
       appState.tabs = appState.tabs.slice(0, idx + 1);
       if (wasActiveClosed) {
         appState.activeTabId = appState.tabs[idx].id;
-        appState.savedRange = null;
-        appState.activeDiagramId = null;
-        appState.activeShapeContext = null;
+        reconcileClosedTabsState({ closedIds: [...closedIds], wasActiveClosed: true, wasSplitClosed });
         saveTabsToStorage();
         renderAll();
         scrollTabIntoView(appState.activeTabId);
@@ -587,6 +635,7 @@
         if (editor) editor.focus();
         return;
       }
+      reconcileClosedTabsState({ closedIds: [...closedIds], wasActiveClosed: false, wasSplitClosed });
       saveTabsToStorage();
       renderTabsStrip();
       if (appState.splitView) renderSplitPane(wasSplitClosed);

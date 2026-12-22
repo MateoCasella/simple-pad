@@ -781,6 +781,151 @@ module.exports = async ({ run, key, reload }) => {
       hasBold: true,
       hasHighlight: true
     }, 'handleEditorPaste debe sanitizar payloads XSS/overlay/img y conservar formato legítimo');
+
+    // BUG-12: paleta de comandos huérfana tras cambiar pestaña en Vista Dividida no muta la nueva pestaña
+    const cmdStale = await run(() => {
+      createNewTab();
+      const firstId = getActiveTab().id;
+      createNewTab();
+      const secondId = getActiveTab().id;
+      switchTab(firstId);
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div>/tabla</div>';
+      const tn = ed.firstChild.firstChild;
+      editTestCaret(tn, 6);
+      evaluateCommandPaletteAtCaret();
+      const wasOpen = cmdPaletteState.open;
+      toggleSplitView(true);
+      selectSplitTab(secondId);
+      const closedOnSwitch = !cmdPaletteState.open;
+      // Simular estado obsoleto forzado
+      const orphan = document.createElement('div');
+      orphan.textContent = '/tabla';
+      const orphanRange = document.createRange();
+      orphanRange.setStart(orphan.firstChild, 0);
+      orphanRange.setEnd(orphan.firstChild, 6);
+      cmdPaletteState.open = true;
+      cmdPaletteState.items = [{ id: 'tabla', run: () => insertTableInSheet() }];
+      cmdPaletteState.commandRange = orphanRange;
+      executeCommandPaletteItem(0);
+      const tablesInserted = getActiveEditor().querySelectorAll('.table-widget').length;
+      toggleSplitView(false);
+      return { wasOpen, closedOnSwitch, tablesInserted };
+    });
+    assert.deepEqual(cmdStale, { wasOpen: true, closedOnSwitch: true, tablesInserted: 0 }, 'BUG-12');
+
+    // BUG-13: wordAutocompletePopup se cierra al hacer clic fuera o mover el cursor
+    const acStale = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div>Arquitectura</div><div>Arq</div>';
+      const target = ed.lastChild.firstChild;
+      editTestCaret(target, 3);
+      evaluateWordAutocompleteAtCaret();
+      const openBefore = wordAcState.open;
+      document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      const closedAfterOutsideClick = !wordAcState.open;
+      editTestCaret(target, 3);
+      evaluateWordAutocompleteAtCaret();
+      getSelection().collapse(ed.firstChild.firstChild, 0);
+      document.dispatchEvent(new Event('selectionchange'));
+      const closedAfterCaretMove = !wordAcState.open;
+      return { openBefore, closedAfterOutsideClick, closedAfterCaretMove };
+    });
+    assert.deepEqual(acStale, { openBefore: true, closedAfterOutsideClick: true, closedAfterCaretMove: true }, 'BUG-13');
+
+    // BUG-14: Backspace con selección cruzando celda de tabla no destruye la tabla y reconoce inicio en inline tag
+    const tableGuard = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div>Antes</div>';
+      insertTableInSheet();
+      const tbl = ed.querySelector('.table-widget');
+      const td = tbl.querySelector('td');
+      td.textContent = 'Celda';
+      const r = document.createRange();
+      r.setStart(ed.firstChild.firstChild, 2);
+      r.setEnd(td.firstChild, 3);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true }));
+      const tableSurvived = ed.contains(tbl);
+      const cellText = td.textContent;
+      return { tableSurvived, cellText };
+    });
+    assert.deepEqual(tableGuard, { tableSurvived: true, cellText: 'da' }, 'BUG-14');
+
+    // BUG-15: highlight mixto aplica resaltado uniforme; des-resaltar no deja #0f172a; colapsado preserva texto resaltado
+    const hlRes = await run(() => {
+      createNewTab();
+      const ed = getActiveEditor();
+      ed.innerHTML = '<div><span style="background-color:#fef08a;color:#0f172a;">Hi</span> mid end</div>';
+      ed.focus();
+      const r = document.createRange();
+      r.setStart(ed.firstChild.querySelector('span').firstChild, 0);
+      r.setEnd(ed.firstChild.lastChild, ed.firstChild.lastChild.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      saveCurrentSelection();
+      applyDirectFormat('highlight');
+      const allColoredAfter = [...ed.firstChild.querySelectorAll('span')].filter(s => s.style.backgroundColor).map(s => s.textContent).join('');
+      // Colapsado dentro del span resaltado no borra la frase existente
+      const hlSpan = ed.firstChild.querySelector('span');
+      const colR = document.createRange();
+      colR.setStart(hlSpan.firstChild, hlSpan.firstChild.length);
+      colR.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(colR);
+      saveCurrentSelection();
+      applyDirectFormat('highlight');
+      const keptSpanBg = Boolean(hlSpan.style.backgroundColor);
+      // Des-resaltar un span existente no deja color:#0f172a sin fondo
+      ed.innerHTML = '<div><span style="background-color:#fef08a;color:#0f172a;">Uno</span></div>';
+      const uSpan = ed.firstChild.querySelector('span');
+      uSpan.style.backgroundColor = 'transparent';
+      normalizeHighlightsInEditor(ed);
+      const hasDarkLeftover = ed.innerHTML.includes('#0f172a') || ed.innerHTML.includes('rgb(15, 23, 42)');
+      return { allColoredAfter, keptSpanBg, hasDarkLeftover };
+    });
+    assert.deepEqual(hlRes, { allColoredAfter: 'Hi mid end', keptSpanBg: true, hasDarkLeftover: false }, 'BUG-15');
+
+    // BUG-16: transformSelectionCase persiste en data-state de tabla y figura
+    const casePersist = await run(() => {
+      createNewTab();
+      insertTableInSheet();
+      const ed = getActiveEditor();
+      const tbl = ed.querySelector('.table-widget');
+      const td = tbl.querySelector('td');
+      td.textContent = 'hola';
+      saveTableStateFromDOM(tbl);
+      const r = document.createRange();
+      r.selectNodeContents(td.firstChild);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      saveCurrentSelection();
+      transformSelectionCase('upper');
+      const tableStateCell = parseTableState(tbl).rows[0][0];
+
+      insertDiagramInSheet();
+      const diag = ed.querySelector('.diagram-widget');
+      const shape = diag.querySelector('.diagram-shape');
+      const shId = shape.dataset.shapeId;
+      const st = parseDiagramState(diag);
+      st.shapes.find(s => s.id === shId).html = '<div>abc</div>';
+      saveDiagramState(diag, st);
+      mountDiagramWidget(diag);
+      enterShapeTextEditing(diag.dataset.diagramId, shId);
+      const shapeText = diag.querySelector(`.diagram-shape[data-shape-id="${shId}"] .diagram-shape-text`);
+      const r2 = document.createRange();
+      r2.selectNodeContents(shapeText.firstChild.firstChild);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r2);
+      saveCurrentSelection();
+      transformSelectionCase('upper');
+      const diagStateText = parseDiagramState(diag).shapes.find(s => s.id === shId).html;
+      return { tableStateCell, diagHasUpper: diagStateText.includes('ABC') };
+    });
+    assert.deepEqual(casePersist, { tableStateCell: 'HOLA', diagHasUpper: true }, 'BUG-16');
   });
   assert.deepEqual(errors, []);
 };

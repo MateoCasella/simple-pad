@@ -158,4 +158,59 @@ module.exports = async function testJsonAndScience({ run, reload, key }) {
   assert.equal(scienceBalanced.hasRawBraces, false);
   assert.equal(scienceBalanced.supFrac, true);
   assert.equal(scienceBalanced.hasCeChargeSup, true);
+
+  // BUG-17, BUG-18, BUG-19: química, recursión profunda, comentarios // en llaves, límites de palabra y !==
+  const scienceAlta = await run(() => {
+    const h2o = formatMathExpressionHtml('\\ce{H_2O}', 'chemistry');
+    const iso = formatMathExpressionHtml('\\ce{^14_6C}', 'chemistry');
+    const glucose = formatMathExpressionHtml('\\ce{C_6H_{12}O_6}', 'chemistry');
+    const noNest = formatMathExpressionHtml('\\ce{a_{b2}}', 'chemistry');
+    let deepOk = true;
+    try {
+      const deep = '\\frac{1}{'.repeat(200) + 'x' + '}'.repeat(200);
+      formatMathExpressionHtml(deep, 'math');
+    } catch (_) { deepOk = false; }
+    const slashInFrac = formatMathExpressionHtml('\\frac{a}{b // c}', 'math');
+    const topCmd = formatMathExpressionHtml('\\top \\total \\integral \\product \\pitchfork', 'math');
+    const strictNeq = formatMathExpressionHtml('x !== y', 'math');
+    return {
+      h2o, iso, glucose,
+      nestedSub: /<sub>[^<]*<sub>/i.test(noNest),
+      deepOk,
+      slashKept: slashInFrac.includes('b // c') && !slashInFrac.includes('italic ml-3'),
+      topClean: !topCmd.includes('→p') && !topCmd.includes('→tal') && !topCmd.includes('∫egral') && !topCmd.includes('∏uct') && !topCmd.includes('πtchfork'),
+      strictNeqOk: strictNeq.includes('!==') && !strictNeq.includes('≠=')
+    };
+  });
+  assert.ok(scienceAlta.h2o.includes('H<sub>2</sub>O'), scienceAlta.h2o);
+  assert.ok(scienceAlta.iso.includes('<sup>14</sup><sub>6</sub>C'), scienceAlta.iso);
+  assert.ok(scienceAlta.glucose.includes('C<sub>6</sub>H<sub>12</sub>O<sub>6</sub>'), scienceAlta.glucose);
+  assert.equal(scienceAlta.nestedSub, false);
+  assert.equal(scienceAlta.deepOk, true);
+  assert.equal(scienceAlta.slashKept, true, 'BUG-19 slash in \\frac');
+  assert.equal(scienceAlta.topClean, true);
+  assert.equal(scienceAlta.strictNeqOk, true);
+
+  // BUG-20: sincronización scrollTop/scrollLeft en code-widget
+  const codeScrollSync = await run(() => {
+    createNewTab();
+    insertCodeWidgetWithLang('javascript');
+    const w = getActiveEditor().querySelector('.code-widget');
+    const ta = w.querySelector('textarea.code-input-layer');
+    const pre = w.querySelector('.code-highlight-layer');
+    ta.style.height = '60px';
+    ta.style.overflow = 'auto';
+    pre.style.height = '60px';
+    pre.style.overflow = 'auto';
+    ta.style.whiteSpace = 'pre';
+    pre.style.whiteSpace = 'pre';
+    ta.value = Array.from({ length: 30 }, (_, i) => `const line${i} = "${'x'.repeat(80)}";`).join('\n');
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    ta.scrollTop = 24;
+    ta.scrollLeft = 18;
+    ta.dispatchEvent(new Event('scroll'));
+    return { preTop: pre.scrollTop, preLeft: pre.scrollLeft, taTop: ta.scrollTop, taLeft: ta.scrollLeft };
+  });
+  assert.equal(codeScrollSync.preTop, codeScrollSync.taTop);
+  assert.equal(codeScrollSync.preLeft, codeScrollSync.taLeft);
 };
