@@ -40,6 +40,8 @@
     /* Block-level sizes (Sheet & Diagram Shapes) */
     #liveSheetEditor .txt-grande,
     #liveSheetEditor h1,
+    #splitSheetEditor .txt-grande,
+    #splitSheetEditor h1,
     .diagram-shape-text .txt-grande,
     .diagram-shape-text.txt-grande {
       font-size: 1.45em;
@@ -50,6 +52,9 @@
     #liveSheetEditor .txt-mediano,
     #liveSheetEditor div,
     #liveSheetEditor p,
+    #splitSheetEditor .txt-mediano,
+    #splitSheetEditor div,
+    #splitSheetEditor p,
     .diagram-shape-text .txt-mediano,
     .diagram-shape-text.txt-mediano {
       font-size: 1em;
@@ -58,6 +63,8 @@
     }
     #liveSheetEditor .txt-chico,
     #liveSheetEditor small,
+    #splitSheetEditor .txt-chico,
+    #splitSheetEditor small,
     .diagram-shape-text .txt-chico,
     .diagram-shape-text.txt-chico {
       font-size: 0.78em;
@@ -67,6 +74,7 @@
 
     /* Inline-level sizes */
     #liveSheetEditor .inline-grande,
+    #splitSheetEditor .inline-grande,
     .diagram-shape-text .inline-grande {
       font-size: 1.45em;
       font-weight: 700;
@@ -76,6 +84,7 @@
       margin: 0;
     }
     #liveSheetEditor .inline-mediano,
+    #splitSheetEditor .inline-mediano,
     .diagram-shape-text .inline-mediano {
       font-size: 1em;
       font-weight: 400;
@@ -85,6 +94,7 @@
       margin: 0;
     }
     #liveSheetEditor .inline-chico,
+    #splitSheetEditor .inline-chico,
     .diagram-shape-text .inline-chico {
       font-size: 0.78em;
       opacity: 0.88;
@@ -96,6 +106,8 @@
 
     #liveSheetEditor ul,
     #liveSheetEditor ol,
+    #splitSheetEditor ul,
+    #splitSheetEditor ol,
     .diagram-shape-text ul,
     .diagram-shape-text ol {
       padding-left: 1.4rem;
@@ -131,40 +143,60 @@
     #splitSheetEditor ol.list-roman-style,
     .diagram-shape-text ol.list-roman-style { list-style-type: lower-roman; }
 
-    /* Multi-level nested lists (Tab -> sublevel: 1. -> a. -> i. and • -> ◦ -> ▪) */
-    #liveSheetEditor ol ol,
-    #splitSheetEditor ol ol,
-    .diagram-shape-text ol ol {
-      list-style-type: lower-alpha !important;
+    /* Multi-level nested lists (Tab -> sublevel: 1. -> a. -> i. and • -> ◦ -> ▪ -> –) without blocking explicit .list-*-style overrides */
+    #liveSheetEditor ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    #splitSheetEditor ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    .diagram-shape-text ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style) {
+      list-style-type: lower-alpha;
       margin-top: 0.15rem;
       margin-bottom: 0.15rem;
     }
-    #liveSheetEditor ol ol ol,
-    #splitSheetEditor ol ol ol,
-    .diagram-shape-text ol ol ol {
-      list-style-type: lower-roman !important;
+    #liveSheetEditor ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    #splitSheetEditor ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    .diagram-shape-text ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style) {
+      list-style-type: lower-roman;
     }
-    #liveSheetEditor ol ol ol ol,
-    #splitSheetEditor ol ol ol ol,
-    .diagram-shape-text ol ol ol ol {
-      list-style-type: decimal !important;
+    #liveSheetEditor ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    #splitSheetEditor ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    .diagram-shape-text ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style) {
+      list-style-type: decimal;
     }
-    #liveSheetEditor ul ul,
-    #splitSheetEditor ul ul,
-    .diagram-shape-text ul ul {
-      list-style-type: circle !important;
+    #liveSheetEditor ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    #splitSheetEditor ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    .diagram-shape-text ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style) {
+      list-style-type: lower-alpha;
+    }
+    #liveSheetEditor ol ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    #splitSheetEditor ol ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style),
+    .diagram-shape-text ol ol ol ol ol ol:not(.list-decimal-style):not(.list-alpha-style):not(.list-roman-style) {
+      list-style-type: lower-roman;
+    }
+    #liveSheetEditor ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    #splitSheetEditor ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    .diagram-shape-text ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style) {
+      list-style-type: circle;
       margin-top: 0.15rem;
       margin-bottom: 0.15rem;
     }
-    #liveSheetEditor ul ul ul,
-    #splitSheetEditor ul ul ul,
-    .diagram-shape-text ul ul ul {
-      list-style-type: square !important;
+    #liveSheetEditor ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    #splitSheetEditor ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    .diagram-shape-text ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style) {
+      list-style-type: square;
     }
-    #liveSheetEditor ul ul ul ul,
-    #splitSheetEditor ul ul ul ul,
-    .diagram-shape-text ul ul ul ul {
-      list-style-type: '– ' !important;
+    #liveSheetEditor ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    #splitSheetEditor ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    .diagram-shape-text ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style) {
+      list-style-type: '– ';
+    }
+    #liveSheetEditor ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    #splitSheetEditor ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    .diagram-shape-text ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style) {
+      list-style-type: circle;
+    }
+    #liveSheetEditor ul ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    #splitSheetEditor ul ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style),
+    .diagram-shape-text ul ul ul ul ul ul:not(.list-disc-style):not(.list-circle-style):not(.list-square-style):not(.list-dash-style) {
+      list-style-type: square;
     }
 
     /* Zero horizontal padding & margin on highlights so mid-word highlights NEVER split a word */
@@ -174,6 +206,12 @@
     #liveSheetEditor span[style*="#fef08a"],
     #liveSheetEditor font[style*="254, 240, 138"],
     #liveSheetEditor font[style*="#fef08a"],
+    #splitSheetEditor mark,
+    #splitSheetEditor .hl-yellow,
+    #splitSheetEditor span[style*="254, 240, 138"],
+    #splitSheetEditor span[style*="#fef08a"],
+    #splitSheetEditor font[style*="254, 240, 138"],
+    #splitSheetEditor font[style*="#fef08a"],
     .diagram-shape-text mark,
     .diagram-shape-text .hl-yellow,
     .diagram-shape-text span[style*="254, 240, 138"],
@@ -291,9 +329,9 @@
       caret-color: #38bdf8;
     }
     /* Syntax Highlighting Token Colors (Light Mode matching Notepad) */
-    .tok-kw { color: #7c3aed; font-weight: 600; }
+    .tok-kw { color: #7c3aed; font-weight: 400; }
     .tok-str { color: #059669; }
-    .tok-com { color: #64748b; font-style: italic; }
+    .tok-com { color: #64748b; font-style: normal; }
     .tok-num { color: #d97706; }
     .tok-fn { color: #0284c7; }
     .tok-type { color: #b45309; }
@@ -542,6 +580,29 @@
       pointer-events: none;
       user-select: text;
     }
+    #liveSheetEditor .diagram-shape-text,
+    #liveSheetEditor .diagram-shape-text div,
+    #liveSheetEditor .diagram-shape-text p,
+    #splitSheetEditor .diagram-shape-text,
+    #splitSheetEditor .diagram-shape-text div,
+    #splitSheetEditor .diagram-shape-text p {
+      font-size: 12px;
+      line-height: 1.4;
+    }
+    #liveSheetEditor .diagram-shape-text .txt-grande,
+    #liveSheetEditor .diagram-shape-text .inline-grande,
+    #splitSheetEditor .diagram-shape-text .txt-grande,
+    #splitSheetEditor .diagram-shape-text .inline-grande {
+      font-size: 16px;
+      line-height: 1.25;
+    }
+    #liveSheetEditor .diagram-shape-text .txt-chico,
+    #liveSheetEditor .diagram-shape-text .inline-chico,
+    #splitSheetEditor .diagram-shape-text .txt-chico,
+    #splitSheetEditor .diagram-shape-text .inline-chico {
+      font-size: 10px;
+      line-height: 1.3;
+    }
     .diagram-shape.shape-find-match {
       border-color: #f97316 !important;
       box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.32) !important;
@@ -600,22 +661,6 @@
       white-space: pre-wrap;
       word-break: break-word;
     }
-    #splitSheetEditor .txt-grande {
-      font-size: 1.45em;
-      font-weight: 700;
-      line-height: 1.35;
-      margin: 0.25rem 0;
-    }
-    #splitSheetEditor .txt-mediano {
-      font-size: 1em;
-      line-height: 1.65;
-    }
-    #splitSheetEditor .txt-chico {
-      font-size: 0.82em;
-      line-height: 1.5;
-    }
-    #splitSheetEditor ul { list-style-type: disc; padding-left: 1.5rem; margin: 0.25rem 0; }
-    #splitSheetEditor ol { list-style-type: decimal; padding-left: 1.5rem; margin: 0.25rem 0; }
 
     /* Clean PDF Print Stylesheet */
     @media print {

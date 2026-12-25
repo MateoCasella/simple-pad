@@ -608,5 +608,76 @@ module.exports = async function testSession({ run, reload, key }) {
     uniqueWidgetIds: true,
     splitCleaned: true
   }, 'Regresiones Severidad Alta en session/i18n/tabs');
+
+  // Regresiones Severidad Media (BUG-68, BUG-70, BUG-71, BUG-72)
+  const sessionMedia = await run(() => {
+    // BUG-68: i18n attributes & locale decimal separator in formatTrashSize
+    applyLanguage('es');
+    const esSize = formatTrashSize('x'.repeat(1536));
+    applyLanguage('en');
+    const enSize = formatTrashSize('x'.repeat(1536));
+    const searchPh = document.getElementById('globalSearchInput')?.getAttribute('placeholder') || '';
+    applyLanguage('es');
+    const bug68Ok = esSize.includes(',') && enSize.includes('.') && !/Buscar en/i.test(searchPh);
+
+    // BUG-70: reject duplicate trash IDs & out-of-range deletedAt; backup corrupt localStorage
+    const validBase = structuredClone(getSessionSnapshot());
+    const dupTrash = structuredClone(validBase);
+    dupTrash.trash = [
+      { id: 'tr-1', title: 'a.md', html: '', deletedAt: Date.now() },
+      { id: 'tr-1', title: 'b.md', html: '', deletedAt: Date.now() }
+    ];
+    const badDateTrash = structuredClone(validBase);
+    badDateTrash.trash = [{ id: 'tr-2', title: 'c.md', html: '', deletedAt: 9e15 }];
+    const prevRaw = localStorage.getItem(STORAGE_KEY);
+    localStorage.setItem(STORAGE_KEY, '{corrupt json');
+    loadSavedTabs();
+    const backup = localStorage.getItem(STORAGE_KEY + '_corrupt_backup');
+    const warnShown = !document.getElementById('sessionSaveWarning').classList.contains('hidden');
+    document.getElementById('sessionSaveWarning').classList.add('hidden');
+    localStorage.removeItem(STORAGE_KEY + '_corrupt_backup');
+    if (prevRaw !== null) localStorage.setItem(STORAGE_KEY, prevRaw);
+    const bug70Ok = !isValidSessionSnapshot(dupTrash) && !isValidSessionSnapshot(badDateTrash) &&
+      backup === '{corrupt json' && warnShown;
+
+    // BUG-71: mergeSessionNotes strips filePath/diskCheckpoint on conflict copy & propagates deletion
+    const tab = {
+      id: 't-merge-m', title: 'nota.md', html: '<div>base</div>',
+      filePath: '/tmp/nota.md', diskCheckpoint: { hash: 'abc', savedAt: 1 },
+      ignoredWords: ['foo'], updatedAt: 100
+    };
+    const l1 = [structuredClone(tab)]; l1[0].html = '<div>local</div>'; delete l1[0].ignoredWords;
+    const r1 = [structuredClone(tab)]; r1[0].html = '<div>remote</div>'; r1[0].ignoredWords = ['foo', 'bar'];
+    const rec = [];
+    const m1 = mergeSessionNotes([structuredClone(tab)], l1, r1, Date.now(), rec);
+    const copy = m1.find(t => t.title.includes('(otra ventana)')) || rec.find(t => t.title.includes('(otra ventana)'));
+    const l2 = [structuredClone(tab)]; delete l2[0].ignoredWords;
+    const m2 = mergeSessionNotes([structuredClone(tab)], l2, [structuredClone(tab)], Date.now(), []);
+    const bug71Ok = Boolean(copy) && !copy.filePath && !copy.diskCheckpoint &&
+      !('ignoredWords' in m2.find(t => t.id === 't-merge-m'));
+
+    // BUG-72: resolveValidatedTabRename & applyTabRename
+    createNewTab();
+    const orig = getActiveTab();
+    orig.title = 'orig.md'; orig.filePath = '/tmp/orig.md';
+    createNewTab();
+    const dup = getActiveTab();
+    dup.title = 'dup.md';
+    switchTab(orig.id);
+    const rBad = [resolveValidatedTabRename(orig, '.', orig.title),
+      resolveValidatedTabRename(orig, '..', orig.title),
+      resolveValidatedTabRename(orig, 'a/b', orig.title),
+      resolveValidatedTabRename(orig, 'dup.md', orig.title)];
+    const rVer = resolveValidatedTabRename(orig, 'v2.0', orig.title);
+    applyTabRename(orig, 'orig2.txt');
+    const unlinked = orig.filePath === null;
+    orig.title = 'keep.txt'; orig.filePath = '/tmp/keep.txt';
+    applyTabRename(orig, 'keep2.txt');
+    const kept = orig.filePath === '/tmp/keep.txt';
+    const bug72Ok = rBad.every(v => v === null) && rVer === 'v2.0.md' && unlinked && kept;
+
+    return { bug68Ok, bug70Ok, bug71Ok, bug72Ok };
+  });
+  assert.deepEqual(sessionMedia, { bug68Ok: true, bug70Ok: true, bug71Ok: true, bug72Ok: true }, 'Regresiones Severidad Media en session');
 };
 

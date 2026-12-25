@@ -247,7 +247,25 @@
 
     let sciAcState = { open: false, mathId: null, textarea: null, startIdx: 0, items: [], selectedIdx: 0 };
 
+    let sciAcBlurTimer = null;
+
+    function cancelCloseScienceAutocomplete() {
+      if (sciAcBlurTimer !== null) {
+        clearTimeout(sciAcBlurTimer);
+        sciAcBlurTimer = null;
+      }
+    }
+
+    function scheduleCloseScienceAutocomplete() {
+      cancelCloseScienceAutocomplete();
+      sciAcBlurTimer = setTimeout(() => {
+        sciAcBlurTimer = null;
+        closeScienceAutocomplete();
+      }, 140);
+    }
+
     function closeScienceAutocomplete() {
+      cancelCloseScienceAutocomplete();
       const pop = document.getElementById('scienceAutocompletePopup');
       if (pop) pop.classList.add('hidden');
       sciAcState.open = false;
@@ -255,7 +273,8 @@
     }
 
     function updateScienceAutocomplete(mathId, textareaEl) {
-      if (!textareaEl) return closeScienceAutocomplete();
+      cancelCloseScienceAutocomplete();
+      if (!textareaEl || !textareaEl.isConnected) return closeScienceAutocomplete();
       const pos = textareaEl.selectionStart ?? 0;
       const before = textareaEl.value.slice(0, pos);
       const match = before.match(/\\([A-Za-z]*)$/);
@@ -263,7 +282,7 @@
 
       const query = match[1].toLowerCase();
       if (!isValidSafeId(mathId)) return closeScienceAutocomplete();
-      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = textareaEl.closest('.math-widget') || getActiveEditor()?.querySelector(`.math-widget[data-math-id="${mathId}"]`);
       const mode = widget ? parseMathWidgetState(widget).mode : 'math';
 
       const matches = SCIENCE_AUTOCOMPLETE_CATALOG.filter(item => {
@@ -295,8 +314,8 @@
       const pop = document.getElementById('scienceAutocompletePopup');
       if (!pop || !sciAcState.open || !sciAcState.textarea) return;
       const rect = sciAcState.textarea.getBoundingClientRect();
-      const left = Math.min(Math.max(8, rect.left + 14), window.innerWidth - 310);
-      const top = Math.min(rect.bottom + 4, window.innerHeight - 230);
+      const left = Math.max(8, Math.min(rect.left + 14, window.innerWidth - 310));
+      const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 230));
       pop.style.left = left + 'px';
       pop.style.top = top + 'px';
 
@@ -314,12 +333,15 @@
     }
 
     function acceptScienceAutocomplete(idx) {
-      if (!sciAcState.open || !sciAcState.textarea) return;
+      if (!sciAcState.open || !sciAcState.textarea || !sciAcState.textarea.isConnected) return closeScienceAutocomplete();
       const item = sciAcState.items[idx ?? sciAcState.selectedIdx];
       if (!item) return closeScienceAutocomplete();
 
       const ta = sciAcState.textarea;
       const endPos = ta.selectionStart ?? ta.value.length;
+      if (sciAcState.startIdx < 0 || endPos < sciAcState.startIdx || !/^\\[A-Za-z]*$/.test(ta.value.slice(sciAcState.startIdx, endPos))) {
+        return closeScienceAutocomplete();
+      }
       const before = ta.value.slice(0, sciAcState.startIdx);
       const after = ta.value.slice(endPos);
       ta.value = before + item.cmd + after;
@@ -738,6 +760,12 @@
       st.previewOnly = !st.previewOnly;
       saveMathWidgetState(widget, st);
       mountMathWidget(widget);
+      const activeTab = getActiveTab();
+      if (activeTab) scheduleHistorySnapshot(activeTab.id, true);
+      const findBar = document.getElementById('findReplaceBar');
+      if (findBar && !findBar.classList.contains('hidden') && typeof runFindPreview === 'function') {
+        runFindPreview(typeof findCurrentIdx === 'number' && findCurrentIdx >= 0 ? findCurrentIdx : 0);
+      }
       const newTa = widget.querySelector('textarea.math-input-layer');
       if (newTa) setTimeout(() => newTa.focus(), 10);
     }
@@ -764,8 +792,9 @@
       const st = parseMathWidgetState(widget);
       const cfg = SCIENCE_DISCIPLINES[st.mode] || SCIENCE_DISCIPLINES.math;
 
-      const modeMenuId = `mathModeMenu-${mathId}`;
-      const symMenuId = `mathSymMenu-${mathId}`;
+      const panePfx = widget.closest('#splitSheetEditor') ? 's-' : 'l-';
+      const modeMenuId = `mathModeMenu-${panePfx}${mathId}`;
+      const symMenuId = `mathSymMenu-${panePfx}${mathId}`;
 
       const modeOptionsHtml = ['math', 'physics', 'chemistry'].map(k => {
         const d = SCIENCE_DISCIPLINES[k];
@@ -832,9 +861,12 @@
           class="math-input-layer ${st.previewOnly ? 'hidden' : ''}"
           spellcheck="false"
           placeholder="${cfg.placeholder}"
+          onfocus="cancelCloseScienceAutocomplete()"
+          onclick="if(sciAcState.open) updateScienceAutocomplete('${mathId}', this)"
+          onkeyup="if(sciAcState.open && ['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) updateScienceAutocomplete('${mathId}', this)"
           oninput="handleMathWidgetInput('${mathId}', this); updateScienceAutocomplete('${mathId}', this);"
           onkeydown="handleMathTextareaKeydown(event, '${mathId}', this)"
-          onblur="setTimeout(closeScienceAutocomplete, 140)"
+          onblur="scheduleCloseScienceAutocomplete()"
         >${escapeHtml(st.expr)}</textarea>
         </div>
         <div class="math-preview-area ${st.previewOnly ? 'border-t-0' : ''}" ondblclick="if(${st.previewOnly}) toggleMathPreviewOnly('${mathId}')">${renderMathPreviewHtml(st.expr, st.mode)}</div>

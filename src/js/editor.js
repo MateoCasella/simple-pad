@@ -404,15 +404,33 @@
       }).join('');
 
       let rect = caretRange ? caretRange.getBoundingClientRect() : null;
-      if (!rect || (rect.left === 0 && rect.top === 0)) {
-        const ed = getActiveEditor();
-        rect = ed ? ed.getBoundingClientRect() : { left: 80, bottom: 140 };
+      if (!rect || (rect.left === 0 && rect.top === 0 && rect.width === 0 && rect.height === 0)) {
+        const anchorNode = caretRange?.startContainer;
+        const anchorEl = anchorNode ? (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement) : null;
+        const blockEl = anchorEl?.closest?.('div, p, li, h1, h2, h3, td, th') || anchorEl;
+        const blockRect = blockEl?.getBoundingClientRect?.();
+        if (blockRect && (blockRect.left !== 0 || blockRect.top !== 0 || blockRect.width !== 0 || blockRect.height !== 0)) {
+          rect = blockRect;
+        } else {
+          const ed = getActiveEditor();
+          rect = ed ? ed.getBoundingClientRect() : { left: 80, top: 120, bottom: 140 };
+        }
       }
-      const left = Math.min(Math.max(12, rect.left), window.innerWidth - 270);
-      const top = Math.min(rect.bottom + 6, window.innerHeight - 250);
+      pop.style.visibility = 'hidden';
+      pop.classList.remove('hidden');
+      const popW = pop.offsetWidth || 256;
+      const popH = pop.offsetHeight || Math.min(256, 30 + cmdPaletteState.items.length * 30);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+      const rectTop = Number.isFinite(rect.top) ? rect.top : rect.bottom - 20;
+      let top = rect.bottom + 6;
+      if (top + popH > window.innerHeight - 8 && rectTop - 6 - popH >= 8) {
+        top = rectTop - popH - 6;
+      } else {
+        top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
+      }
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
-      pop.classList.remove('hidden');
+      pop.style.visibility = '';
     }
 
     let lastCmdPaletteMouse = { x: -1, y: -1 };
@@ -689,15 +707,33 @@
       }).join('');
 
       let rect = caretRange ? caretRange.getBoundingClientRect() : null;
-      if (!rect || (rect.left === 0 && rect.top === 0)) {
-        const ed = getActiveEditor();
-        rect = ed ? ed.getBoundingClientRect() : { left: 80, bottom: 140 };
+      if (!rect || (rect.left === 0 && rect.top === 0 && rect.width === 0 && rect.height === 0)) {
+        const anchorNode = caretRange?.startContainer;
+        const anchorEl = anchorNode ? (anchorNode.nodeType === 1 ? anchorNode : anchorNode.parentElement) : null;
+        const blockEl = anchorEl?.closest?.('div, p, li, h1, h2, h3, td, th') || anchorEl;
+        const blockRect = blockEl?.getBoundingClientRect?.();
+        if (blockRect && (blockRect.left !== 0 || blockRect.top !== 0 || blockRect.width !== 0 || blockRect.height !== 0)) {
+          rect = blockRect;
+        } else {
+          const ed = getActiveEditor();
+          rect = ed ? ed.getBoundingClientRect() : { left: 80, top: 120, bottom: 140 };
+        }
       }
-      const left = Math.min(Math.max(12, rect.left), window.innerWidth - 240);
-      const top = Math.min(rect.bottom + 6, window.innerHeight - 210);
+      pop.style.visibility = 'hidden';
+      pop.classList.remove('hidden');
+      const popW = pop.offsetWidth || 224;
+      const popH = pop.offsetHeight || Math.min(200, 28 + wordAcState.items.length * 26);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+      const rectTop = Number.isFinite(rect.top) ? rect.top : rect.bottom - 20;
+      let top = rect.bottom + 6;
+      if (top + popH > window.innerHeight - 8 && rectTop - 6 - popH >= 8) {
+        top = rectTop - popH - 6;
+      } else {
+        top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
+      }
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
-      pop.classList.remove('hidden');
+      pop.style.visibility = '';
     }
 
     function highlightWordAutocompleteSelection() {
@@ -1373,8 +1409,29 @@
             }
             return;
           }
-          // Normal text line: insert 4 spaces at caret instead of blurring out of the sheet
+          // Normal text line: Tab inserts 4 spaces; Shift+Tab removes up to 4 leading spaces (never inserts spaces)
           e.preventDefault();
+          if (e.shiftKey) {
+            const r = sel.getRangeAt(0);
+            const container = r.startContainer;
+            if (container.nodeType === Node.TEXT_NODE) {
+              const txt = container.nodeValue || '';
+              const lineStart = txt.lastIndexOf('\n', Math.max(0, r.startOffset - 1)) + 1;
+              const leading = txt.slice(lineStart).match(/^[ ]{1,4}/);
+              if (leading) {
+                const delLen = leading[0].length;
+                const nextOff = r.startOffset > lineStart ? Math.max(lineStart, r.startOffset - delLen) : lineStart;
+                container.deleteData(lineStart, delLen);
+                const nr = document.createRange();
+                nr.setStart(container, Math.min(nextOff, container.length));
+                nr.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(nr);
+                handleLiveSheetInput();
+              }
+            }
+            return;
+          }
           const r = sel.getRangeAt(0);
           r.deleteContents();
           const tabNode = document.createTextNode('    ');
@@ -1451,8 +1508,19 @@
       return false;
     }
 
+    const GRAPHEME_SEGMENTER = (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function')
+      ? new Intl.Segmenter('es', { granularity: 'grapheme' })
+      : null;
+
     function countVisualChars(str) {
-      return Array.from(String(str || '').replace(/\u200B/g, '')).length;
+      const clean = String(str || '').replace(/\u200B/g, '');
+      if (!clean) return 0;
+      if (GRAPHEME_SEGMENTER) {
+        let count = 0;
+        for (const _seg of GRAPHEME_SEGMENTER.segment(clean)) count++;
+        return count;
+      }
+      return Array.from(clean.normalize('NFC')).length;
     }
 
     function classifySubtreeForBreak(node, root) {
@@ -1578,14 +1646,17 @@
             return;
           }
           ensureLine();
+          let segStart = 0;
           for (let i = 0; i < data.length; i++) {
-            if (isTarget && i === clampedOffset) {
-              curLine = lineCount;
-              curCol = col + 1;
-              found = true;
-            }
             const ch = data[i];
             if (ch === '\n') {
+              const piece = data.slice(segStart, i);
+              if (isTarget && clampedOffset >= segStart && clampedOffset <= i) {
+                curLine = lineCount;
+                curCol = col + countVisualChars(data.slice(segStart, clampedOffset)) + 1;
+                found = true;
+              }
+              col += countVisualChars(piece);
               if (hasInlineContentAfterBreak(node, i + 1, boundaryBlock, root)) {
                 lastClosedCol = col;
                 lineCount++;
@@ -1594,19 +1665,16 @@
               } else if (boundaryBlock === root) {
                 closeLine();
               }
-            } else if (ch !== '\u200B') {
-              const code = data.charCodeAt(i);
-              const prevCode = i > 0 ? data.charCodeAt(i - 1) : 0;
-              if (!(code >= 0xDC00 && code <= 0xDFFF && i > 0 && prevCode >= 0xD800 && prevCode <= 0xDBFF)) {
-                col++;
-              }
+              segStart = i + 1;
             }
           }
-          if (isTarget && clampedOffset === data.length) {
+          const tail = data.slice(segStart);
+          if (isTarget && !found && clampedOffset >= segStart) {
             curLine = lineCount;
-            curCol = (lineOpen ? col : lastClosedCol) + 1;
+            curCol = col + countVisualChars(data.slice(segStart, clampedOffset)) + 1;
             found = true;
           }
+          col += countVisualChars(tail);
           return;
         }
         if (node.nodeType !== Node.ELEMENT_NODE) return;
@@ -1769,7 +1837,7 @@
       const plain = getPlainTextFromEditor(editor);
       const cleanPlain = plain.replace(/\u200B/g, '');
       const words = cleanPlain.trim() ? cleanPlain.trim().split(/\s+/).length : 0;
-      const chars = cleanPlain.length;
+      const chars = countVisualChars(cleanPlain);
 
       const activeEl = document.activeElement;
       const activeTextarea = (activeEl?.matches?.('.code-input-layer, .math-input-layer') && editor.contains(activeEl)) ? activeEl : null;
@@ -1849,7 +1917,7 @@
       if (!text || !text.trim()) return 0;
       const key = profileKey || ((document.getElementById('tokenCalcProfile') || {}).value) || 'openai';
       const cfg = AI_TOKEN_PROFILES[key] || AI_TOKEN_PROFILES.openai;
-      const segments = text.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+|[0-9]+|[^\sA-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]|\n/g) || [];
+      const segments = text.match(/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+|[0-9]+|[^\sA-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]|\n/gu) || [];
       let tokens = 0;
 
       for (let i = 0; i < segments.length; i++) {
@@ -2000,26 +2068,67 @@
         return;
       }
 
-      let node = (sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) ? sel.anchorNode : rootEl.lastChild;
-      if (node === rootEl && sel.rangeCount > 0 && rootEl.childNodes.length > 0) {
-        const idx = Math.max(0, Math.min(sel.anchorOffset, rootEl.childNodes.length - 1));
-        node = rootEl.childNodes[idx];
-      }
-      const block = getOrWrapActiveLineBlock(rootEl, node);
-      if (block && block !== rootEl && !block.classList.contains('diagram-widget')) {
+      const applyClassToBlock = (block) => {
+        if (!block || block === rootEl || block.classList.contains('diagram-widget') || block.classList.contains('table-widget') || block.classList.contains('code-widget') || block.classList.contains('math-widget')) return;
         block.classList.remove('txt-grande', 'txt-mediano', 'txt-chico');
         block.classList.add(targetBlockClass);
-        block.querySelectorAll('.inline-grande, .inline-mediano, .inline-chico').forEach(sp => {
-          sp.classList.remove('inline-grande', 'inline-mediano', 'inline-chico');
+        block.querySelectorAll(':scope .inline-grande, :scope .inline-mediano, :scope .inline-chico').forEach(sp => {
+          if (sp.closest('li, div, p, h1, h2, h3') === block) {
+            sp.classList.remove('inline-grande', 'inline-mediano', 'inline-chico');
+          }
         });
-        if ((block.textContent || '') === '' && !block.querySelector('br, .diagram-widget, .table-widget, .code-widget, .math-widget')) {
+        if ((block.textContent || '') === '' && !block.querySelector('br, .diagram-widget, .table-widget, .code-widget, .math-widget, ul, ol')) {
           block.innerHTML = '<br>';
-          const nr = document.createRange();
-          nr.setStart(block, 0);
-          nr.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(nr);
-          saveCurrentSelection();
+        }
+      };
+
+      const resolveTargetBlock = (targetNode) => {
+        const el = targetNode?.nodeType === 1 ? targetNode : targetNode?.parentElement;
+        const li = el?.closest?.('li');
+        if (li && rootEl.contains(li)) return li;
+        const blk = getOrWrapActiveLineBlock(rootEl, targetNode);
+        if (blk && (blk.tagName === 'UL' || blk.tagName === 'OL')) return null;
+        return blk;
+      };
+
+      if (sel.rangeCount > 0 && !sel.isCollapsed && rootEl.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+        const range = sel.getRangeAt(0);
+        const targets = new Set();
+        rootEl.querySelectorAll('li').forEach(li => {
+          if (range.intersectsNode(li)) targets.add(li);
+        });
+        Array.from(rootEl.childNodes).forEach(child => {
+          if (!range.intersectsNode(child)) return;
+          if (child.nodeType === 1 && (child.tagName === 'UL' || child.tagName === 'OL')) return;
+          if (child.nodeType === 1 && (child.classList.contains('diagram-widget') || child.classList.contains('table-widget') || child.classList.contains('code-widget') || child.classList.contains('math-widget'))) return;
+          if (child.nodeType === 3 && !(child.nodeValue || '').trim()) return;
+          if (child.nodeType === 1 && child.tagName === 'BR') return;
+          const blk = resolveTargetBlock(child);
+          if (blk) targets.add(blk);
+        });
+        if (targets.size === 0) {
+          const fallback = resolveTargetBlock(range.startContainer);
+          if (fallback) targets.add(fallback);
+        }
+        targets.forEach(applyClassToBlock);
+      } else {
+        let node = (sel.rangeCount > 0 && rootEl.contains(sel.anchorNode)) ? sel.anchorNode : rootEl.lastChild;
+        if (node === rootEl && sel.rangeCount > 0 && rootEl.childNodes.length > 0) {
+          const idx = Math.max(0, Math.min(sel.anchorOffset, rootEl.childNodes.length - 1));
+          node = rootEl.childNodes[idx];
+        }
+        const block = resolveTargetBlock(node);
+        if (block) {
+          const wasEmpty = (block.textContent || '') === '' && !block.querySelector('br, .diagram-widget, .table-widget, .code-widget, .math-widget, ul, ol');
+          applyClassToBlock(block);
+          if (wasEmpty) {
+            const nr = document.createRange();
+            nr.setStart(block, 0);
+            nr.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(nr);
+            saveCurrentSelection();
+          }
         }
       }
 
@@ -2135,47 +2244,103 @@
       flushPendingHistory();
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0) return;
-      const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
-      const li = anchorEl ? anchorEl.closest('li') : null;
-      if (!li || !rootEl.contains(li)) return;
+      const origRange = sel.getRangeAt(0);
+      const savedStartContainer = origRange.startContainer;
+      const savedStartOffset = origRange.startOffset;
+      const savedEndContainer = origRange.endContainer;
+      const savedEndOffset = origRange.endOffset;
 
-      const parentList = li.parentElement;
-      if (isOutdent) {
-        const parentLi = parentList.parentElement.closest('li');
-        if (parentLi && rootEl.contains(parentLi)) {
-          const nextItems = parentList.cloneNode(false);
-          while (li.nextElementSibling) nextItems.appendChild(li.nextElementSibling);
-          const anchor = sel.anchorNode, offset = sel.anchorOffset;
-          parentLi.after(li);
-          if (nextItems.children.length) li.appendChild(nextItems);
-          if (!parentList.children.length) parentList.remove();
-          sel.collapse(anchor, Math.min(offset, anchor.length ?? anchor.childNodes.length));
+      let selectedLis = [];
+      if (!sel.isCollapsed) {
+        selectedLis = Array.from(rootEl.querySelectorAll('li')).filter(li => {
+          if (!origRange.intersectsNode(li)) return false;
+          // Exclude parent <li> if a nested descendant <li> is also selected
+          return !Array.from(li.querySelectorAll('li')).some(childLi => origRange.intersectsNode(childLi) && childLi !== li && origRange.startContainer !== li.firstChild);
+        });
+        if (!selectedLis.length) {
+          const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+          const li = anchorEl ? anchorEl.closest('li') : null;
+          if (li && rootEl.contains(li)) selectedLis = [li];
         } else {
-          document.execCommand('outdent', false, null);
+          // Keep only outermost selected <li> elements at the same parentList when moving subtrees
+          const selSet = new Set(selectedLis);
+          selectedLis = selectedLis.filter(li => {
+            let p = li.parentElement?.closest('li');
+            while (p && rootEl.contains(p)) {
+              if (selSet.has(p)) return false;
+              p = p.parentElement?.closest('li');
+            }
+            return true;
+          });
         }
       } else {
-        const prevLi = li.previousElementSibling;
-        if (parentList && (parentList.tagName === 'OL' || parentList.tagName === 'UL') && prevLi && prevLi.tagName === 'LI') {
+        const anchorEl = sel.anchorNode.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+        const li = anchorEl ? anchorEl.closest('li') : null;
+        if (li && rootEl.contains(li)) selectedLis = [li];
+      }
+      if (!selectedLis.length) return;
+
+      let changed = false;
+      if (isOutdent) {
+        // Process bottom-up so siblings in the same nested list stay in order when moved after parentLi
+        const ordered = [...selectedLis].reverse();
+        const rootOutdentLis = [];
+        for (const li of ordered) {
+          const parentList = li.parentElement;
+          const parentLi = parentList?.parentElement?.closest('li');
+          if (parentLi && rootEl.contains(parentLi)) {
+            const nextItems = document.createElement(parentList.tagName.toLowerCase());
+            while (li.nextElementSibling) nextItems.appendChild(li.nextElementSibling);
+            parentLi.after(li);
+            if (nextItems.children.length) {
+              const existingSub = li.querySelector(':scope > ' + nextItems.tagName.toLowerCase());
+              if (existingSub) {
+                while (nextItems.firstElementChild) existingSub.appendChild(nextItems.firstElementChild);
+              } else {
+                li.appendChild(nextItems);
+              }
+            }
+            if (!parentList.children.length) parentList.remove();
+            changed = true;
+          } else {
+            rootOutdentLis.push(li);
+          }
+        }
+        if (rootOutdentLis.length > 0 && selectedLis.length === rootOutdentLis.length) {
+          document.execCommand('outdent', false, null);
+          changed = true;
+        }
+      } else {
+        for (const li of selectedLis) {
+          const parentList = li.parentElement;
+          const prevLi = li.previousElementSibling;
+          if (!parentList || (parentList.tagName !== 'OL' && parentList.tagName !== 'UL') || !prevLi || prevLi.tagName !== 'LI') {
+            // Cannot indent the first item of a list without creating invalid nested <ul><ul><li>
+            continue;
+          }
           let subList = prevLi.querySelector(':scope > ' + parentList.tagName.toLowerCase());
           if (!subList) {
             subList = document.createElement(parentList.tagName.toLowerCase());
             prevLi.appendChild(subList);
           }
           subList.appendChild(li);
-          const r = document.createRange();
-          r.selectNodeContents(li);
-          r.collapse(false);
-          sel.removeAllRanges();
-          sel.addRange(r);
-        } else {
-          document.execCommand('indent', false, null);
+          changed = true;
         }
       }
 
-      // Strip explicit top-level list class from nested child lists so CSS 1. -> a. -> i. cascade applies cleanly
-      rootEl.querySelectorAll('ol ol, ul ul').forEach(sub => {
-        sub.classList.remove('list-decimal-style', 'list-disc-style', 'list-circle-style', 'list-square-style', 'list-dash-style', 'list-alpha-style', 'list-roman-style');
-      });
+      if (!changed) return;
+
+      try {
+        if (rootEl.contains(savedStartContainer) && rootEl.contains(savedEndContainer)) {
+          const restored = document.createRange();
+          const sMax = savedStartContainer.nodeType === 3 ? savedStartContainer.length : savedStartContainer.childNodes.length;
+          const eMax = savedEndContainer.nodeType === 3 ? savedEndContainer.length : savedEndContainer.childNodes.length;
+          restored.setStart(savedStartContainer, Math.min(savedStartOffset, sMax));
+          restored.setEnd(savedEndContainer, Math.min(savedEndOffset, eMax));
+          sel.removeAllRanges();
+          sel.addRange(restored);
+        }
+      } catch (_) {}
 
       persistShapeTextIfActive();
       handleLiveSheetInput(true);
@@ -2324,6 +2489,9 @@
     function closeAllMenus() {
       closeAllWidgetDropdowns();
       closeScienceAutocomplete();
+      if (typeof closeCommandPalette === 'function') closeCommandPalette();
+      if (typeof closeWordAutocomplete === 'function') closeWordAutocomplete();
+      if (typeof closeDiagramContextMenu === 'function') closeDiagramContextMenu();
       document.querySelectorAll('nav .dropdown-panel[id]').forEach(el => el.classList.add('hidden'));
       syncMenuTriggerStates();
       closeTabContextMenu();

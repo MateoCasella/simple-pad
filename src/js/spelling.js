@@ -278,7 +278,11 @@
       return replacement;
     }
 
-    const ambiguousSpanishWords = new Set(['practica', 'seria', 'publico', 'publica', 'valido']);
+    const ambiguousSpanishWords = new Set([
+      'practica', 'seria', 'publico', 'publica', 'valido',
+      'rio', 'rios', 'ingles', 'titulo', 'invalida', 'dialogo',
+      'hablo', 'sabia', 'hacia', 'esta', 'estas'
+    ]);
     const englishCorrections = new Set(['teh', 'recieve', 'seperate', 'definately', 'writting']);
 
     function isSpellingProseNode(node, editor) {
@@ -287,8 +291,7 @@
       if (!el || el.closest('a, pre, code, .code-widget, .math-widget')) return false;
       const editableHost = el.closest('[contenteditable]');
       if (editableHost) {
-        if (editableHost.getAttribute('contenteditable') === 'true') return true;
-        return Boolean(el.closest('.diagram-shape-text'));
+        return editableHost.getAttribute('contenteditable') === 'true';
       }
       return true;
     }
@@ -301,8 +304,23 @@
         return;
       }
       const diagText = el?.closest?.('.diagram-shape-text');
-      if (diagText && typeof persistShapeTextIfActive === 'function') {
-        persistShapeTextIfActive();
+      if (diagText) {
+        if (appState.activeShapeContext?.textEl === diagText && typeof persistShapeTextIfActive === 'function') {
+          persistShapeTextIfActive();
+          return;
+        }
+        const shapeEl = diagText.closest('.diagram-shape');
+        const diagWidget = shapeEl?.closest('.diagram-widget');
+        const shapeId = shapeEl?.getAttribute('data-shape-id');
+        if (diagWidget && shapeId && typeof parseDiagramState === 'function' && typeof saveDiagramState === 'function') {
+          const st = parseDiagramState(diagWidget);
+          const targetShape = (st.shapes || []).find(s => s.id === shapeId);
+          if (targetShape) {
+            targetShape.html = typeof sanitizeRichHtml === 'function' ? sanitizeRichHtml(diagText.innerHTML, 'shape') : diagText.innerHTML;
+            targetShape.text = diagText.innerText || '';
+            saveDiagramState(diagWidget, st);
+          }
+        }
       }
     }
 
@@ -326,7 +344,7 @@
           return true;
         }
         return false;
-      });
+      }, { liveCaret: true });
       if (!matched) return false;
       const fixed = suggestedSpelling(rawWord, { lineText: matchedLineText, start: matchedStart, end: matchedEnd, tab: getTabForSpellingEditor(editor) });
       if (!fixed || fixed === rawWord) return false;
@@ -476,10 +494,16 @@
             return preserveWordCase(norm, SPANISH_EXCLAMATIVES[low]);
           }
           if (low === 'estas' || low === 'esta') {
-            const inOpenQuestionBeforeQ = /^\s*\?/.test(after) && (/¿[^?]*$/u.test(before) || /(?:^|[\s¿(«"—–])(?:c[oó]mo|d[oó]nde|qui[eé]n)\s+$/iu.test(before));
-            const afterComoDondeQuestion = /¿\s*(?:c[oó]mo|d[oó]nde)\s+$/iu.test(before);
-            if (inOpenQuestionBeforeQ || afterComoDondeQuestion) {
-              return preserveWordCase(norm, low === 'estas' ? 'estás' : 'está');
+            if (low === 'estas') {
+              const afterVerbEstas = /^\s*(?:$|[?!.,;)]|(?:hoy|ahora|ah[ií]|aqu[ií]|ac[aá]|all[aá]|bien|mal|mejor|peor|seguro|segura|listo|lista|disponible|ocupado|ocupada|trabajando|haciendo)\b)/iu.test(after);
+              if (/¿\s*(?:c[oó]mo|d[oó]nde)\s+$/iu.test(before) && afterVerbEstas) {
+                return preserveWordCase(norm, 'estás');
+              }
+            } else {
+              const afterVerbEsta = /^\s*(?:$|[?!.,;)]|(?:el|la|los|las|un|una|mi|tu|su|nuestro|nuestra|este|ese|esa|todo|toda|alguien|algo|nadie|bien|mal|mejor|peor|aqu[ií]|ah[ií]|ac[aá]|all[aá]|listo|lista|abierto|abierta|cerrado|cerrada|disponible|activo|activa|en|con|sin|por|para|sobre|bajo|entre)\b)/iu.test(after);
+              if (/¿\s*(?:c[oó]mo|d[oó]nde|qui[eé]n)\s+$/iu.test(before) && afterVerbEsta) {
+                return preserveWordCase(norm, 'está');
+              }
             }
           }
         }
@@ -595,9 +619,8 @@
           cell.spellcheck = useBrowser;
         });
       }
-      const activeIgnored = Array.isArray(getActiveTab()?.ignoredWords) ? getActiveTab().ignoredWords : [];
-      const effectiveWords = [...new Set([...(appState.personalDictionary || []), ...activeIgnored])].sort();
-      const config = { language: appState.lang, mode: appState.spellingMode, underlines: appState.showSpellingUnderlines !== false, words: effectiveWords };
+      const globalWords = [...new Set(appState.personalDictionary || [])].sort();
+      const config = { language: appState.lang, mode: appState.spellingMode, underlines: appState.showSpellingUnderlines !== false, words: globalWords };
       const signature = JSON.stringify(config);
       if (window.simplePadDesktop?.configureSpelling && previousNativeSpelling !== signature) {
         previousNativeSpelling = signature;
@@ -610,12 +633,13 @@
     function isSpellingCodeLine(text) {
       const line = text.trim();
       if (/^(?:git\s+switch|python(?:3(?:\.\d+)?)?\s+-m)\s+\S/.test(line)) return true;
+      if (/^(?:if|else\s+if|for|while|switch|catch)\s*\(/u.test(line)) return true;
       if (/^(?:async\s+)?(?:def|function|class|const|let|var)\s+[\p{L}_$][\w$]*\s*(?:$|[({=:[,<]|extends\b)/u.test(line)) return true;
       if (/^(?:import\s+[\w.*{]+|from\s+[\w.]+\s+import\b|return\s+[\w$.]+(?:[;(]|$))/.test(line)) return true;
       return /^(?:select\s+(?:distinct\s+)?(?:\*|[\w$.]+)(?:$|\s*,|\s+from\b|\s+as\b|\()|insert\s+into\b|delete\s+from\b|update\s+[\w.]+\s+set\b)/i.test(line);
     }
 
-    function spellingTokens(editor, visit) {
+    function spellingTokens(editor, visit, options = {}) {
       const title = appState.tabs.find(tab => tab.id === editor.dataset.tabId)?.title || '';
       if (/\.(?:js|jsx|mjs|cjs|ts|tsx|py|c|cpp|h|java|cs|go|rs|sql|json|ya?ml|css|html|sh)$/i.test(title)) return;
       let fence = null;
@@ -634,12 +658,29 @@
         if (isSpellingCodeLine(line.text)) continue;
         let inlineDelimiter = 0;
         let segmentIndex = 0;
-        for (const token of line.text.matchAll(/\S+/gu)) {
+        const tokens = Array.from(line.text.matchAll(/\S+/gu));
+        const hasClosingRunAfter = (fromTokIdx, len) => {
+          for (let j = fromTokIdx + 1; j < tokens.length; j++) {
+            const runs = tokens[j][0].match(/`+/g);
+            if (runs && runs.some(r => r.length === len)) return true;
+          }
+          return false;
+        };
+        for (let tokIdx = 0; tokIdx < tokens.length; tokIdx++) {
+          const token = tokens[tokIdx];
           const delimiters = token[0].match(/`+/g);
           if (delimiters) {
-            for (const run of delimiters) {
-              if (!inlineDelimiter) inlineDelimiter = run.length;
-              else if (inlineDelimiter === run.length) inlineDelimiter = 0;
+            for (let di = 0; di < delimiters.length; di++) {
+              const run = delimiters[di];
+              if (!inlineDelimiter) {
+                const closesInSameToken = delimiters.slice(di + 1).some(r => r.length === run.length);
+                const liveOpenToken = Boolean(options.liveCaret && /^`+\S/.test(token[0]) && (run.length >= 2 || tokIdx >= tokens.length - 2));
+                if (closesInSameToken || hasClosingRunAfter(tokIdx, run.length) || liveOpenToken) {
+                  inlineDelimiter = run.length;
+                }
+              } else if (inlineDelimiter === run.length) {
+                inlineDelimiter = 0;
+              }
             }
             continue;
           }

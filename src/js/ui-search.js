@@ -216,9 +216,12 @@
       for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
         if (now() > deadline) { lastSearchTimedOut = true; return []; }
         const line = lines[lineIndex];
+        let lastNonEmptyEnd = -1;
         for (const match of line.text.matchAll(regex)) {
           if (now() > deadline) { lastSearchTimedOut = true; return []; }
           const start = match.index, end = start + match[0].length;
+          if (start === end && start === lastNonEmptyEnd) continue;
+          if (start < end) lastNonEmptyEnd = end;
           const segments = start === end
             ? [line.segments.find(s => s.start <= start && start <= s.end)].filter(Boolean)
             : line.segments.filter(s => s.start < s.end && s.start < end && s.end > start);
@@ -291,6 +294,11 @@
     }
 
     function jumpToGlobalSearchMatch(tabId, query, index) {
+      if (!appState.tabs.some(tab => tab.id === tabId)) {
+        runGlobalSearch();
+        showToast(t('Esa pestaña ya no está abierta', 'That tab is no longer open'));
+        return;
+      }
       closeGlobalSearchModal();
       switchTab(tabId);
       if (appState.findUseRegex) toggleFindOption('regex');
@@ -681,7 +689,16 @@
       if (!findMatchRanges.length) { showToast(t('No hay coincidencias', 'No matches')); return; }
       const regex = buildSearchRegex(query, false);
       const sticky = new RegExp(regex.source, regex.flags + 'y');
-      const matches = all ? findMatchRanges : [findMatchRanges[findCurrentIdx]];
+      const isMentionChipMatch = match => match.parts.some(part => {
+        const host = part.node.nodeType === Node.ELEMENT_NODE ? part.node : part.node.parentElement;
+        return Boolean(host?.closest?.('.tab-mention-chip'));
+      });
+      const rawMatches = all ? findMatchRanges : [findMatchRanges[findCurrentIdx]];
+      const matches = rawMatches.filter(m => !isMentionChipMatch(m));
+      if (!matches.length) {
+        showToast(t('Las menciones @pestaña no se pueden reemplazar como texto', 'Tab @mentions cannot be replaced as plain text'));
+        return;
+      }
       const affected = new Set();
       let nextOffset = 0;
       for (const match of [...matches].reverse()) {
@@ -990,10 +1007,15 @@
     }, true);
 
     window.addEventListener('contextmenu', function(e) {
-      if (!e.target.closest('.diagram-widget')) {
+      if (!e.target.closest('.diagram-canvas')) {
         closeDiagramContextMenu();
       }
     }, true);
+
+    window.addEventListener('resize', function() {
+      closeDiagramContextMenu();
+      closeTabContextMenu();
+    });
 
     window.addEventListener('scroll', function(e) {
       const t = e && e.target;

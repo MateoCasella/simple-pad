@@ -142,4 +142,13 @@ module.exports = async function testFileStatus({run, reload}) {
   assert.deepEqual(rich,['saved','modified','saved']);
   await run(()=>createNewTab());
   assert.equal(await run(()=>fileDiskStatus.hidden),true);
+
+  // Regresión Severidad Media (BUG-67): Windows insensible a mayúsculas; POSIX sensible en Linux
+  const bug67 = await run(() => ({
+    winSame: filePathKey('C:\\QA\\Nota.md') === filePathKey('c:\\qa\\nota.md'),
+    posixCheck: /Win|Mac/i.test(navigator.platform)
+      ? true
+      : filePathKey('/tmp/nota.md') !== filePathKey('/tmp/Nota.md')
+  }));
+  assert.deepEqual(bug67, { winSame: true, posixCheck: true }, 'BUG-67 filePathKey');
 };

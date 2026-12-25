@@ -8,7 +8,10 @@ const fileChanges = typeof BroadcastChannel === 'function' ? new BroadcastChanne
 const clockFormats = new Map();
 
 function filePathKey(path) {
-  return String(path || '').replace(/\\/g, '/').toLowerCase();
+  const normalized = String(path || '').replace(/\\/g, '/');
+  const isWinPath = /^(?:[a-zA-Z]:\/|\/\/)/.test(normalized);
+  const platform = (typeof navigator !== 'undefined' && (navigator.userAgentData?.platform || navigator.platform)) || '';
+  return (isWinPath || /^(?:Win|Mac)/i.test(platform)) ? normalized.toLowerCase() : normalized;
 }
 
 function diskFormat(path) {
@@ -180,18 +183,60 @@ function syncSavedFile(path, checkpoint, sourceId, newTitle, versionKey, html) {
         if (typeof syncMentionChipsForTab === 'function') syncMentionChipsForTab(tab.id, newTitle);
       }
       delete tab.diskConflict;
+      tab.diskCheckpoint = checkpoint;
+      touched = true;
     } else if (typeof html === 'string') {
       // Another tab or window wrote this file: unedited copies follow it, edited ones must not overwrite it silently.
-      if (noteFileStatus(tab) === 'saved') {
+      const status = noteFileStatus(tab);
+      if (status === 'saved') {
         tab.html = html;
         delete tab.diskConflict;
+        tab.diskCheckpoint = checkpoint;
         refreshed.push(tab);
+        touched = true;
+      } else if (status === 'checking' && tab.diskCheckpoint?.digest) {
+        const oldCheckpoint = tab.diskCheckpoint;
+        const snapHtml = tab.html;
+        const snapContent = currentFileContent(tab, oldCheckpoint.format);
+        digestFileContent(snapContent).then(digest => {
+          if (tab.diskCheckpoint !== oldCheckpoint) return;
+          if (tab.diskCheckpoint?.savedAt > checkpoint.savedAt) return;
+          if (digest === oldCheckpoint.digest && tab.html === snapHtml) {
+            tab.html = html;
+            delete tab.diskConflict;
+            tab.diskCheckpoint = checkpoint;
+            for (const editor of document.querySelectorAll('#liveSheetEditor, #splitSheetEditor')) {
+              if (editor.dataset.tabId === tab.id && editor.isConnected) renderSheetContent(editor, tab);
+            }
+          } else if (digest === checkpoint.digest) {
+            delete tab.diskConflict;
+            tab.diskCheckpoint = checkpoint;
+          } else {
+            tab.diskConflict = checkpoint.savedAt;
+          }
+          saveTabsToStorage();
+          refreshFileIndicators();
+        }).catch(() => {
+          if (tab.diskCheckpoint === oldCheckpoint) {
+            tab.diskConflict = checkpoint.savedAt;
+            saveTabsToStorage();
+            refreshFileIndicators();
+          }
+        });
       } else {
-        tab.diskConflict = checkpoint.savedAt;
+        const incomingKnown = recentDiskContent.get(checkpoint.digest);
+        if (typeof incomingKnown === 'string' && currentFileContent(tab, checkpoint.format) === incomingKnown) {
+          delete tab.diskConflict;
+          tab.diskCheckpoint = checkpoint;
+        } else {
+          tab.diskConflict = checkpoint.savedAt;
+        }
+        touched = true;
       }
+    } else if (noteFileStatus(tab) === 'saved') {
+      tab.diskCheckpoint = checkpoint;
+      touched = true;
     }
-    tab.diskCheckpoint = checkpoint;
-    touched = true;
   }
   if (touched) {
     for (const tab of refreshed) {

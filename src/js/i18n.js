@@ -179,7 +179,53 @@
         'Solo vista': 'Preview',
         'Editar': 'Edit',
         'Símbolos': 'Symbols',
-        'Copiar para IA (Markdown)': 'Copy for AI (Markdown)'
+        'Copiar para IA (Markdown)': 'Copy for AI (Markdown)',
+
+        // JSON explorer, popups, tooltips & aria-labels (BUG-68)
+        'Explorar JSON': 'Explore JSON',
+        'Árbol': 'Tree',
+        'Texto expandido': 'Expanded text',
+        'Expandir todo': 'Expand all',
+        'Plegar todo': 'Collapse all',
+        'Copiar valor': 'Copy value',
+        'Copiar ruta': 'Copy path',
+        'Copiar JSON expandido': 'Copy expanded JSON',
+        'Buscar un campo': 'Find a field',
+        'Árbol JSON': 'JSON tree',
+        'Coincidencia anterior': 'Previous match',
+        'Coincidencia siguiente': 'Next match',
+        'Selección para copiar': 'Selection to copy',
+        'Autocompletar': 'Autocomplete',
+        'Insertar (/)': 'Insert (/)',
+        'Coincidir mayúsculas y minúsculas (Aa)': 'Match case (Aa)',
+        'Usar Expresiones Regulares (.*)': 'Use Regular Expressions (.*)',
+        'Anterior (Shift+Enter)': 'Previous (Shift+Enter)',
+        'Anterior': 'Previous',
+        'Siguiente (Enter)': 'Next (Enter)',
+        'Siguiente': 'Next',
+        'Opciones de resaltado': 'Highlight options',
+        'Reemplazar (Ctrl+H)': 'Replace (Ctrl+H)',
+        'Mostrar u ocultar reemplazo': 'Toggle replace row',
+        'Cerrar (Esc)': 'Close (Esc)',
+        'Cerrar buscador': 'Close find bar',
+        'Reemplazar coincidencia actual': 'Replace current match',
+        'Reemplazar todas las coincidencias': 'Replace all matches',
+        'Formato de texto': 'Text formatting',
+        'Tipos de lista': 'List types',
+        'Resaltar en amarillo': 'Highlight in yellow',
+        'Insertar tabla, pizarra o bloque de código': 'Insert table, diagram board or code block',
+        'Insertar componente': 'Insert component',
+        'Archivo en vista dividida': 'File in split view',
+        'Cerrar vista dividida': 'Close split view',
+        'Calculadora de tokens de la nota actual': 'Token calculator for current note',
+        'Clic para alternar Ajuste de línea': 'Click to toggle Word Wrap',
+        'Clic para restaurar Zoom a 100%': 'Click to reset Zoom to 100%',
+        'Cerrar papelera': 'Close Recycle Bin',
+        'Clic para seleccionar · Doble clic para restaurar': 'Click to select · Double-click to restore',
+        'Nueva pestaña (Ctrl+T · Alt+N)': 'New tab (Ctrl+T · Alt+N)',
+        'Minimizar': 'Minimize',
+        'Maximizar': 'Maximize',
+        'Buscar en Papelera': 'Search Recycle Bin'
       }
     };
 
@@ -228,7 +274,8 @@
         '#menuArchivo', '#menuEdicion', '#menuFormato', '#menuVer', '#menuAyuda', '#aboutDialog', '#sessionSaveWarning',
         '#menuTextFormats', '#menuListTypes', '#menuInsertWidgets',
         '#menuFindHighlight', '#tabContextMenu', '#splitPaneContainer > div:first-child', '#renameTabModal', '#scienceCommandsModal',
-        '#tokenCalculatorPopover', '#findReplaceBar', '#trashModal', '#globalSearchModal', '#shortcutsGuideModal'
+        '#tokenCalculatorPopover', '#findReplaceBar', '#trashModal', '#globalSearchModal', '#shortcutsGuideModal',
+        '#jsonReadingDialog', '#wordAutocompletePopup', '#commandPalettePopup', '#spellingSettings'
       ];
       containers.forEach(sel => {
         const root = document.querySelector(sel);
@@ -253,6 +300,28 @@
               : esBase;
           }
         });
+      });
+
+      // Translate title, aria-label and placeholder attributes across chrome/modals
+      const attrSpecs = [
+        ['title', 'i18nTitleEs'],
+        ['aria-label', 'i18nAriaEs'],
+        ['placeholder', 'i18nPlaceholderEs']
+      ];
+      document.body.querySelectorAll('[title], [aria-label], [placeholder]').forEach(el => {
+        if (el.closest('#liveSheetEditor, #splitSheetEditor, #tabsStrip, #desktopMaximizeBtn, .win-ctrl-min, .win-ctrl-close')) return;
+        for (const [attr, dataKey] of attrSpecs) {
+          const val = el.getAttribute(attr);
+          if (!val) continue;
+          if (!el.dataset[dataKey]) {
+            if (I18N_TEXT_MAP.en[val]) el.dataset[dataKey] = val;
+            else if (I18N_REVERSE_ES[val]) el.dataset[dataKey] = I18N_REVERSE_ES[val];
+          }
+          const esBase = el.dataset[dataKey];
+          if (esBase) {
+            el.setAttribute(attr, lang === 'en' ? (I18N_TEXT_MAP.en[esBase] || esBase).replace(/<[^>]+>/g, '') : esBase);
+          }
+        }
       });
 
       // Translate placeholders

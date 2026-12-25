@@ -932,6 +932,99 @@ module.exports = async ({ run, key, reload }) => {
       return { tableStateCell, diagHasUpper: diagStateText.includes('ABC') };
     });
     assert.deepEqual(casePersist, { tableStateCell: 'HOLA', diagHasUpper: true }, 'BUG-16');
+
+    const mediaEditing = await run(() => {
+      // BUG-40: viewport clamping and vertical flip on popups
+      createNewTab();
+      const ed = getActiveEditor();
+      const bottom = document.createElement('div');
+      bottom.style.cssText = 'position:fixed;bottom:4px;right:4px;width:4px;height:18px;';
+      bottom.innerHTML = '<br>';
+      ed.appendChild(bottom);
+      const rClamp = document.createRange();
+      rClamp.setStart(bottom, 0);
+      rClamp.collapse(true);
+      renderCommandPalettePopup(rClamp);
+      const cmdPop = document.getElementById('commandPalettePopup');
+      const clampedLeft = parseFloat(cmdPop.style.left);
+      const flippedTop = parseFloat(cmdPop.style.top);
+      closeCommandPalette();
+      bottom.remove();
+      const bug40Ok = clampedLeft >= 8 && clampedLeft <= window.innerWidth - 8 && flippedTop < window.innerHeight - 24;
+
+      // BUG-41: grapheme cluster count & /gu token estimate
+      const bug41Ok = countVisualChars('👨‍👩‍👧‍👦') === 1 && countVisualChars('a🏳️‍🌈b') === 3 && estimateTokenCount('hola 👨‍👩‍👧‍👦') > 0;
+
+      // BUG-42: multi-block & list-item direct size format
+      ed.innerHTML = '<div>uno</div><div>dos</div><ul><li>a</li><li>b</li></ul>';
+      const rMulti = document.createRange();
+      rMulti.setStart(ed.children[0].firstChild, 0);
+      rMulti.setEnd(ed.children[1].firstChild, 3);
+      getSelection().removeAllRanges();
+      getSelection().addRange(rMulti);
+      applyDirectSizeFormat('grande');
+      const ul = ed.querySelector('ul');
+      const rLi = document.createRange();
+      rLi.setStart(ul.children[0].firstChild, 0);
+      rLi.setEnd(ul.children[1].firstChild, 1);
+      getSelection().removeAllRanges();
+      getSelection().addRange(rLi);
+      applyDirectSizeFormat('grande');
+      const bug42Ok = ed.children[0].classList.contains('txt-grande') &&
+        ed.children[1].classList.contains('txt-grande') &&
+        !ul.classList.contains('txt-grande') &&
+        ul.children[0].classList.contains('txt-grande') &&
+        ul.children[1].classList.contains('txt-grande');
+
+      // BUG-43: refuse first-li indent and preserve list style class
+      ed.innerHTML = '<ol class="list-alpha-style"><li>uno</li><li>dos</li><li>tres</li></ol>';
+      const ol = ed.querySelector('ol');
+      const rFirst = document.createRange();
+      rFirst.setStart(ol.children[0].firstChild, 0);
+      rFirst.collapse(true);
+      getSelection().removeAllRanges();
+      getSelection().addRange(rFirst);
+      handleListTabIndent(false, ed);
+      const refusedFirst = ol.querySelectorAll('ol').length === 0;
+      const rTwo = document.createRange();
+      rTwo.setStart(ol.children[1].firstChild, 0);
+      rTwo.setEnd(ol.children[2].firstChild, 4);
+      getSelection().removeAllRanges();
+      getSelection().addRange(rTwo);
+      handleListTabIndent(false, ed);
+      const bug43Ok = refusedFirst && ol.querySelector('ol')?.children.length === 2 && ol.classList.contains('list-alpha-style');
+
+      // BUG-44: closeAllMenus hides popups & modals sit above z-50
+      document.getElementById('commandPalettePopup').classList.remove('hidden');
+      document.getElementById('wordAutocompletePopup').classList.remove('hidden');
+      document.getElementById('diagramContextMenu').classList.remove('hidden');
+      closeAllMenus();
+      const bug44Ok = document.getElementById('commandPalettePopup').classList.contains('hidden') &&
+        document.getElementById('wordAutocompletePopup').classList.contains('hidden') &&
+        document.getElementById('diagramContextMenu').classList.contains('hidden') &&
+        ['renameTabModal', 'trashModal', 'globalSearchModal', 'shortcutsGuideModal', 'scienceCommandsModal']
+          .every(id => Number(getComputedStyle(document.getElementById(id)).zIndex) >= 70);
+
+      // BUG-45: splitSheetEditor style parity
+      toggleSplitView(true);
+      const live = document.getElementById('liveSheetEditor');
+      const split = document.getElementById('splitSheetEditor');
+      live.innerHTML = '<div class="txt-chico">a</div><div class="txt-grande">b</div>';
+      split.innerHTML = '<div class="txt-chico">a</div><div class="txt-grande">b</div>';
+      const bug45Ok = getComputedStyle(live.querySelector('.txt-chico')).fontSize === getComputedStyle(split.querySelector('.txt-chico')).fontSize &&
+        getComputedStyle(live.querySelector('.txt-grande')).fontSize === getComputedStyle(split.querySelector('.txt-grande')).fontSize;
+      toggleSplitView(false);
+
+      // BUG-46: nested explicit list style classes win over defaults
+      ed.innerHTML = '<ol><li>a<ol class="list-alpha-style"><li>b</li></ol></li></ol><ul><li>x<ul class="list-square-style"><li>y</li></ul></li></ul>';
+      const bug46Ok = getComputedStyle(ed.querySelector('ol ol')).listStyleType === 'lower-alpha' &&
+        getComputedStyle(ed.querySelector('ul ul')).listStyleType === 'square';
+
+      return { bug40Ok, bug41Ok, bug42Ok, bug43Ok, bug44Ok, bug45Ok, bug46Ok };
+    });
+    assert.deepEqual(mediaEditing, {
+      bug40Ok: true, bug41Ok: true, bug42Ok: true, bug43Ok: true, bug44Ok: true, bug45Ok: true, bug46Ok: true
+    }, 'Regresiones Severidad Media en editing');
   });
   assert.deepEqual(errors, []);
 };

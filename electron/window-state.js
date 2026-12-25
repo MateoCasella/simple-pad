@@ -161,27 +161,43 @@ function readWindowStateSync(stateFilePath) {
   }
 }
 
-function writeWindowStateSync(stateFilePath, data) {
-  if (!stateFilePath) return false;
+function writeJsonFileAtomicSync(targetPath, data) {
+  if (!targetPath) return false;
   const payload = JSON.stringify(data, null, 2);
-  const tmpPath = `${stateFilePath}.${process.pid}.tmp`;
+  const nonce = `${process.hrtime.bigint()}-${Math.floor(Math.random() * 1e6)}`;
+  const tmpPath = `${targetPath}.${process.pid}.${nonce}.tmp`;
+  const dir = path.dirname(targetPath);
+  const retryableCodes = new Set(['EPERM', 'EACCES', 'EBUSY']);
+  const waitMs = ms => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { /* short synchronous backoff for Windows AV/indexer locks */ }
+  };
   try {
-    fs.mkdirSync(path.dirname(stateFilePath), { recursive: true });
+    fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(tmpPath, payload, 'utf8');
-    fs.renameSync(tmpPath, stateFilePath);
-    return true;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        fs.renameSync(tmpPath, targetPath);
+        return true;
+      } catch (err) {
+        lastErr = err;
+        if (!retryableCodes.has(err?.code) || attempt === 3) break;
+        waitMs(15 * (attempt + 1));
+      }
+    }
+    throw lastErr || new Error('Atomic rename failed');
   } catch {
+    return false;
+  } finally {
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     } catch { /* ignore cleanup error */ }
-    try {
-      fs.mkdirSync(path.dirname(stateFilePath), { recursive: true });
-      fs.writeFileSync(stateFilePath, payload, 'utf8');
-      return true;
-    } catch {
-      return false;
-    }
   }
+}
+
+function writeWindowStateSync(stateFilePath, data) {
+  return writeJsonFileAtomicSync(stateFilePath, data);
 }
 
 function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDisplay }) {
@@ -204,19 +220,23 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
   const raw = readWindowStateSync(stateFilePath);
   const initialDisplays = safeDisplays();
   const initialPrimary = safePrimary();
-  const resolved = raw && raw.hasUserConfiguredBounds && raw.bounds
+  const rawHasCustom = raw?.hasUserConfiguredBounds === true;
+  const resolved = rawHasCustom && raw.bounds
     ? resolveRestoredBounds(raw.bounds, initialDisplays, initialPrimary)
     : { bounds: computeCenteredBounds(normalizeWorkArea(initialPrimary)), hasCustomBounds: false };
 
   const state = {
     bounds: { ...resolved.bounds },
-    isMaximized: Boolean(raw && raw.isMaximized),
-    hasUserConfiguredBounds: Boolean(raw && raw.hasUserConfiguredBounds && resolved.hasCustomBounds)
+    isMaximized: raw?.isMaximized === true,
+    hasUserConfiguredBounds: rawHasCustom && resolved.hasCustomBounds === true
   };
 
   let saveTimer = null;
   let releaseTimer = null;
+  let pendingMaximizeTimer = null;
   let applyingProgrammaticBounds = false;
+  let pendingMaximizeTarget = false;
+  let inProgrammaticUnmaximize = false;
 
   const clearSaveTimer = () => {
     if (saveTimer !== null) {
@@ -232,12 +252,29 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
     }
   };
 
+  const clearPendingMaximize = () => {
+    pendingMaximizeTarget = false;
+    if (pendingMaximizeTimer !== null) {
+      clearTimeout(pendingMaximizeTimer);
+      pendingMaximizeTimer = null;
+    }
+  };
+
   const scheduleReleaseProgrammatic = () => {
     clearReleaseTimer();
     releaseTimer = setTimeout(() => {
       releaseTimer = null;
       applyingProgrammaticBounds = false;
-    }, 60);
+      clearSaveTimer();
+    }, 90);
+  };
+
+  const schedulePendingMaximizeTimeout = () => {
+    if (pendingMaximizeTimer !== null) clearTimeout(pendingMaximizeTimer);
+    pendingMaximizeTimer = setTimeout(() => {
+      pendingMaximizeTimer = null;
+      pendingMaximizeTarget = false;
+    }, 300);
   };
 
   const writeStateSync = () => writeWindowStateSync(stateFilePath, {
@@ -258,6 +295,7 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
   const captureNormalBounds = (win) => {
     if (
       applyingProgrammaticBounds ||
+      pendingMaximizeTarget ||
       !win ||
       win.isDestroyed() ||
       win.isMaximized() ||
@@ -292,10 +330,11 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
   };
 
   const scheduleSave = (win) => {
+    if (applyingProgrammaticBounds || pendingMaximizeTarget) return;
     clearSaveTimer();
     saveTimer = setTimeout(() => {
       saveTimer = null;
-      if (!win || win.isDestroyed()) return;
+      if (applyingProgrammaticBounds || pendingMaximizeTarget || !win || win.isDestroyed()) return;
       captureNormalBounds(win);
       if (!win.isMinimized()) state.isMaximized = win.isMaximized();
       writeStateSync();
@@ -314,14 +353,18 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
 
     win.on('maximize', () => {
       clearSaveTimer();
+      clearPendingMaximize();
+      clearReleaseTimer();
+      applyingProgrammaticBounds = false;
       state.isMaximized = true;
       writeStateSync();
     });
 
     win.on('unmaximize', () => {
       clearSaveTimer();
+      clearPendingMaximize();
       state.isMaximized = false;
-      if (!applyingProgrammaticBounds && !win.isDestroyed()) {
+      if (!inProgrammaticUnmaximize && !win.isDestroyed()) {
         const b = win.getBounds();
         const displays = safeDisplays();
         const matched = findMatchingDisplay(b, displays);
@@ -340,19 +383,22 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
     win.on('close', () => {
       clearSaveTimer();
       clearReleaseTimer();
-      if (!win.isDestroyed() && !win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) {
+      if (!pendingMaximizeTarget && !win.isDestroyed() && !win.isMaximized() && !win.isMinimized() && !win.isFullScreen()) {
         captureNormalBounds(win);
       }
-      if (!win.isDestroyed() && !win.isMinimized()) {
+      if (!pendingMaximizeTarget && !win.isDestroyed() && !win.isMinimized()) {
         state.isMaximized = win.isMaximized();
       }
+      clearPendingMaximize();
       writeStateSync();
     });
 
     win.on('closed', () => {
       clearSaveTimer();
       clearReleaseTimer();
+      clearPendingMaximize();
       applyingProgrammaticBounds = false;
+      inProgrammaticUnmaximize = false;
     });
   };
 
@@ -360,20 +406,30 @@ function createWindowStateManager({ stateFilePath, getDisplays, getPrimaryDispla
     if (!win || win.isDestroyed()) return;
     clearSaveTimer();
     if (!win.isMaximized()) {
+      clearReleaseTimer();
+      applyingProgrammaticBounds = false;
       if (!win.isMinimized() && !win.isFullScreen()) {
         captureNormalBounds(win);
       }
+      pendingMaximizeTarget = true;
+      schedulePendingMaximizeTimeout();
       state.isMaximized = true;
       win.maximize();
       writeStateSync();
       return;
     }
+    clearPendingMaximize();
     const target = getTargetRestoredBounds(win);
     applyingProgrammaticBounds = true;
+    inProgrammaticUnmaximize = true;
     state.isMaximized = false;
     state.bounds = { ...target };
-    win.unmaximize();
-    win.setBounds(target);
+    try {
+      win.unmaximize();
+      win.setBounds(target);
+    } finally {
+      inProgrammaticUnmaximize = false;
+    }
     writeStateSync();
     scheduleReleaseProgrammatic();
   };
@@ -403,6 +459,7 @@ module.exports = {
   findMatchingDisplay,
   resolveRestoredBounds,
   readWindowStateSync,
+  writeJsonFileAtomicSync,
   writeWindowStateSync,
   createWindowStateManager
 };

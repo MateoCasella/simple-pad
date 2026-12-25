@@ -37,6 +37,16 @@
     .exported-note .diagram-card-bg { fill: white; }
     .exported-note .diagram-card-text { fill: #172033; text-anchor: middle; dominant-baseline: middle; }
     .exported-note .shape-label { box-sizing: border-box; display: grid; align-content: center; height: 100%; padding: 4px; text-align: center; overflow: hidden; white-space: pre-wrap; }
+    .exported-note .hl-yellow, .exported-note mark { background-color: #fef08a; color: #0f172a; padding: 0 2px; border-radius: 2px; }
+    .exported-note code { font-family: Consolas, monospace; background: #f1f5f9; padding: 1px 4px; border-radius: 3px; font-size: 0.92em; }
+    .exported-note pre code { background: transparent; padding: 0; border-radius: 0; font-size: 1em; }
+    .exported-note .tab-mention-chip { display: inline-block; padding: 0 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; font-size: 0.9em; font-weight: 600; }
+    .exported-note .tok-kw { color: #7c3aed; }
+    .exported-note .tok-str { color: #059669; }
+    .exported-note .tok-com { color: #64748b; }
+    .exported-note .tok-num { color: #d97706; }
+    .exported-note .tok-fn { color: #0284c7; }
+    .exported-note .tok-type { color: #b45309; }
     .math-preview-area {
       border-top: 1px dashed rgba(148, 163, 184, 0.45);
       padding: 0.65rem 0.95rem;
@@ -934,7 +944,7 @@
   <input id="hiddenFileOpenInput" type="file" accept=".md,.txt,.html,.htm,.json" onchange="handleFileOpened(event)" class="hidden">
 
   <!-- RENAME TAB MODAL -->
-  <div id="renameTabModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 hidden">
+  <div id="renameTabModal" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 hidden" style="z-index: 70;">
     <div class="bg-white dark:bg-zinc-900 border border-slate-200 dark:border-zinc-700 rounded-xl max-w-sm w-full p-4 shadow-2xl space-y-3">
       <div class="flex items-center justify-between">
         <h3 class="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-zinc-200">Renombrar Pestaña</h3>
@@ -949,7 +959,7 @@
   </div>
 
   <!-- TRADITIONAL DESKTOP RECYCLE BIN WINDOW (15-DAY RETENTION) -->
-  <div id="trashModal" onclick="if(event.target===this) closeTrashModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden">
+  <div id="trashModal" onclick="if(event.target===this) closeTrashModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden" style="z-index: 70;">
     <div class="bg-white dark:bg-[#1e1e22] border border-slate-300 dark:border-zinc-700 rounded-lg max-w-2xl w-full shadow-2xl flex flex-col overflow-hidden" style="height: 430px; max-height: 84vh;">
       <!-- Classic Window Title Bar -->
       <div class="h-9 px-3 bg-[#f3f3f5] dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between shrink-0 select-none">
@@ -1026,7 +1036,7 @@
   </div>
 
   <!-- GLOBAL SEARCH ACROSS ALL TABS (CTRL+SHIFT+F) -->
-  <div id="globalSearchModal" onclick="if(event.target===this) closeGlobalSearchModal();" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+  <div id="globalSearchModal" onclick="if(event.target===this) closeGlobalSearchModal();" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" style="z-index: 70;">
     <div class="bg-white dark:bg-[#1e1e22] border border-slate-300 dark:border-zinc-700 rounded-lg max-w-2xl w-full shadow-2xl flex flex-col overflow-hidden" style="height: 440px; max-height: 84vh;">
       <div class="h-9 px-3 bg-[#f3f3f5] dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between shrink-0 select-none">
         <div class="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-200">
@@ -1057,7 +1067,7 @@
   </div>
 
   <!-- KEYBOARD SHORTCUTS GUIDE MODAL -->
-  <div id="shortcutsGuideModal" onclick="if(event.target===this) closeShortcutsGuideModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden">
+  <div id="shortcutsGuideModal" onclick="if(event.target===this) closeShortcutsGuideModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden" style="z-index: 70;">
     <div class="bg-white dark:bg-[#1e1e22] border border-slate-300 dark:border-zinc-700 rounded-lg max-w-xl w-full shadow-2xl flex flex-col overflow-hidden" style="max-height: 84vh;">
       <div class="h-9 px-3 bg-[#f3f3f5] dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between shrink-0 select-none">
         <div class="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-200">
@@ -1134,7 +1144,7 @@
   </div>
 
   <!-- SCIENCE NOTATION COMMANDS MODAL (ONLY SCIENCE COMMANDS WITH COPY BUTTONS) -->
-  <div id="scienceCommandsModal" onclick="if(event.target===this) closeScienceCommandsModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden">
+  <div id="scienceCommandsModal" onclick="if(event.target===this) closeScienceCommandsModal();" class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4 hidden" style="z-index: 70;">
     <div class="bg-white dark:bg-[#1e1e22] border border-slate-300 dark:border-zinc-700 rounded-lg max-w-2xl w-full shadow-2xl flex flex-col overflow-hidden" style="max-height: 84vh;">
       <div class="h-9 px-3 bg-[#f3f3f5] dark:bg-[#18181b] border-b border-slate-200 dark:border-zinc-800 flex items-center justify-between shrink-0 select-none">
         <div class="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-200">
