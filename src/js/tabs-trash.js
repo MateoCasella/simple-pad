@@ -39,7 +39,8 @@
     function formatTrashSize(htmlStr) {
       const bytes = new Blob([htmlStr || '']).size;
       if (bytes < 1024) return `${bytes} B`;
-      return `${(bytes / 1024).toFixed(1).replace('.', ',')} KB`;
+      const num = (bytes / 1024).toFixed(1);
+      return `${appState.lang === 'en' ? num : num.replace('.', ',')} KB`;
     }
 
     function updateTrashToolbarState(filteredCount) {
@@ -176,7 +177,7 @@
       renderAll();
       renderTrashList();
       closeTrashModal();
-      showToast(`${count} archivo${count === 1 ? '' : 's'} restaurado${count === 1 ? '' : 's'}`);
+      showToast(t(`${count} archivo${count === 1 ? '' : 's'} restaurado${count === 1 ? '' : 's'}`, `${count} file${count === 1 ? '' : 's'} restored`));
     }
 
     function restoreTabFromTrash(trashId) {
@@ -192,7 +193,7 @@
       renderAll();
       renderTrashList();
       closeTrashModal();
-      showToast(`"${newTab.title}" restaurado`);
+      showToast(t(`"${newTab.title}" restaurado`, `"${newTab.title}" restored`));
     }
 
     function deletePermanentlyFromTrash(trashId) {
@@ -200,7 +201,7 @@
       if (selectedTrashId === trashId) selectedTrashId = null;
       saveTabsToStorage();
       renderTrashList();
-      showToast('Archivo eliminado definitivamente');
+      showToast(t('Archivo eliminado definitivamente', 'File permanently deleted'));
     }
 
     function emptyAllTrash() {
@@ -208,7 +209,7 @@
       selectedTrashId = null;
       saveTabsToStorage();
       renderTrashList();
-      showToast('Papelera vaciada');
+      showToast(t('Papelera vaciada', 'Recycle Bin emptied'));
     }
 
     // ==========================================
@@ -410,6 +411,7 @@
     }
 
     function switchTab(tabId) {
+      if (!appState.tabs.some(tab => tab.id === tabId)) return;
       closeCommandPalette();
       closeWordAutocomplete();
       appState.activeTabId = tabId;
@@ -419,6 +421,9 @@
       saveTabsToStorage();
       renderAll();
       scrollTabIntoView(tabId);
+      if (typeof noteVersions !== 'undefined' && typeof noteVersions.syncActiveTab === 'function') {
+        noteVersions.syncActiveTab();
+      }
       const editor = document.getElementById('liveSheetEditor');
       if (editor) editor.focus();
     }
@@ -655,6 +660,52 @@
 
     if (typeof document !== 'undefined') initTabsBarInteractions();
 
+    function resolveValidatedTabRename(tab, rawInput, origTitle) {
+      const val = String(rawInput || '').trim();
+      if (!val) return null;
+      if (/^\.+$/.test(val) || /[\\/:\x00-\x1f*?"<>|]/.test(val) || /^\.(?:md|txt|html?|json)$/i.test(val)) {
+        if (typeof showToast === 'function') {
+          showToast(t('Nombre de archivo inválido', 'Invalid file name'));
+        }
+        return null;
+      }
+      const extRe = /\.[a-z][a-z0-9]{0,9}$/i;
+      const origExtMatch = String(origTitle || '').match(/(\.[a-z][a-z0-9]{0,9})$/i);
+      const hasExt = extRe.test(val) && !val.startsWith('.');
+      const candidate = hasExt ? val : (val + (origExtMatch ? origExtMatch[1] : '.md'));
+      if (candidate.startsWith('.') && /^\.(?:md|txt|html?|json)$/i.test(candidate)) {
+        if (typeof showToast === 'function') {
+          showToast(t('Nombre de archivo inválido', 'Invalid file name'));
+        }
+        return null;
+      }
+      const duplicate = (appState.tabs || []).some(other =>
+        other.id !== tab.id && (other.title || '').toLowerCase() === candidate.toLowerCase()
+      );
+      if (duplicate) {
+        if (typeof showToast === 'function') {
+          showToast(t('Ya existe una pestaña con ese nombre', 'A tab with that name already exists'));
+        }
+        return null;
+      }
+      return candidate;
+    }
+
+    function applyTabRename(tab, nextTitle) {
+      const pathExtMatch = tab.filePath ? String(tab.filePath).match(/(\.[a-z][a-z0-9]{0,9})$/i) : null;
+      const nextExtMatch = String(nextTitle || '').match(/(\.[a-z][a-z0-9]{0,9})$/i);
+      const pathExt = pathExtMatch ? pathExtMatch[1].toLowerCase() : '';
+      const nextExt = nextExtMatch ? nextExtMatch[1].toLowerCase() : '';
+      if (tab.filePath && pathExt && nextExt && pathExt !== nextExt) {
+        tab.filePath = null;
+        delete tab.diskCheckpoint;
+        delete tab.diskConflict;
+      }
+      tab.title = nextTitle;
+      syncMentionChipsForTab(tab.id, tab.title);
+      saveTabsToStorage();
+    }
+
     function startInlineTabRename(tabId) {
       const targetId = tabId || appState.activeTabId;
       const tab = appState.tabs.find(x => x.id === targetId) || getActiveTab();
@@ -675,24 +726,30 @@
       input.setAttribute('aria-label', 'Renombrar pestaña');
 
       let finished = false;
-      const commit = (save) => {
+      const commit = (save, fromBlur = false) => {
         if (finished) return;
         finished = true;
         if (save) {
           const val = input.value.trim();
-          if (val) {
-            const origExtMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
-            const hasExt = /\.[a-z0-9]+$/i.test(val);
-            tab.title = hasExt ? val : (val + (origExtMatch ? origExtMatch[1] : '.md'));
-            syncMentionChipsForTab(tab.id, tab.title);
-            saveTabsToStorage();
-            if (typeof showToast === 'function') {
-              showToast(typeof t === 'function' ? t(`Renombrado a ${tab.title}`, `Renamed to ${tab.title}`) : `Renombrado a ${tab.title}`);
+          if (val && val !== origTitle) {
+            const candidate = resolveValidatedTabRename(tab, val, origTitle);
+            if (candidate) {
+              applyTabRename(tab, candidate);
+              if (typeof showToast === 'function') {
+                showToast(t(`Renombrado a ${tab.title}`, `Renamed to ${tab.title}`));
+              }
             }
           }
         }
-        renderTabsStrip();
-        renderSplitPane(false);
+        if (fromBlur) {
+          titleSpan.textContent = tab.title || origTitle;
+          if (input.isConnected) input.replaceWith(titleSpan);
+          if (typeof refreshFileIndicators === 'function') refreshFileIndicators();
+          renderSplitPane(false);
+        } else {
+          renderTabsStrip();
+          renderSplitPane(false);
+        }
       };
 
       input.onclick = (e) => e.stopPropagation();
@@ -701,13 +758,13 @@
         e.stopPropagation();
         if (e.key === 'Enter') {
           e.preventDefault();
-          commit(true);
+          commit(true, false);
         } else if (e.key === 'Escape') {
           e.preventDefault();
-          commit(false);
+          commit(false, false);
         }
       };
-      input.onblur = () => commit(true);
+      input.onblur = () => commit(true, true);
 
       titleSpan.replaceWith(input);
       input.focus();
@@ -770,11 +827,9 @@
       const tab = appState.tabs.find(t => t.id === targetId) || getActiveTab();
       if (tab) {
         const origTitle = tab.title || 'Sin título.md';
-        const origExtMatch = origTitle.match(/(\.[a-z0-9]+)$/i);
-        const hasExt = /\.[a-z0-9]+$/i.test(val);
-        tab.title = hasExt ? val : (val + (origExtMatch ? origExtMatch[1] : '.md'));
-        syncMentionChipsForTab(tab.id, tab.title);
-        saveTabsToStorage();
+        const candidate = resolveValidatedTabRename(tab, val, origTitle);
+        if (!candidate) return;
+        applyTabRename(tab, candidate);
         renderTabsStrip();
         renderSplitPane(false);
         showToast(t('Pestaña renombrada', 'Tab renamed'));

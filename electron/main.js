@@ -4,7 +4,7 @@ const fs = require('fs/promises');
 const fsSync = require('fs');
 const { fileURLToPath } = require('url');
 const { configureSpelling, spellingMenuItems } = require('./spelling');
-const { createWindowStateManager, MIN_WIDTH, MIN_HEIGHT } = require('./window-state');
+const { createWindowStateManager, writeJsonFileAtomicSync, MIN_WIDTH, MIN_HEIGHT } = require('./window-state');
 const { randomUUID } = require('crypto');
 
 const MAX_NOTE_BYTES = 20 * 1024 * 1024;
@@ -223,16 +223,20 @@ function getUiPrefsPath() {
   return path.join(app.getPath('userData'), 'ui-prefs.json');
 }
 
+let lastUiPrefsSignature = null;
+
 function readUiPrefsSync() {
   try {
     const parsed = JSON.parse(fsSync.readFileSync(getUiPrefsPath(), 'utf8'));
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { darkMode: false, lang: 'es' };
     }
-    return {
-      darkMode: Boolean(parsed.darkMode),
+    const prefs = {
+      darkMode: parsed.darkMode === true,
       lang: parsed.lang === 'en' ? 'en' : 'es'
     };
+    lastUiPrefsSignature = JSON.stringify(prefs);
+    return prefs;
   } catch {
     return { darkMode: false, lang: 'es' };
   }
@@ -240,14 +244,14 @@ function readUiPrefsSync() {
 
 function writeUiPrefsSync(prefs) {
   const next = {
-    darkMode: Boolean(prefs && prefs.darkMode),
+    darkMode: prefs?.darkMode === true,
     lang: prefs && prefs.lang === 'en' ? 'en' : 'es'
   };
-  try {
-    const filePath = getUiPrefsPath();
-    fsSync.mkdirSync(path.dirname(filePath), { recursive: true });
-    fsSync.writeFileSync(filePath, JSON.stringify(next), 'utf8');
-  } catch { /* ignore preference write errors */ }
+  const signature = JSON.stringify(next);
+  if (signature === lastUiPrefsSignature) return next;
+  if (writeJsonFileAtomicSync(getUiPrefsPath(), next)) {
+    lastUiPrefsSignature = signature;
+  }
   return next;
 }
 
@@ -296,6 +300,14 @@ function createWindow() {
   mainWindow.on('maximize', notifyWindowState);
   mainWindow.on('unmaximize', notifyWindowState);
   mainWindow.webContents.on('did-finish-load', notifyWindowState);
+  mainWindow.webContents.on('did-start-loading', () => {
+    rendererOpenReady = false;
+    rendererBootReady = false;
+  });
+  mainWindow.webContents.on('render-process-gone', () => {
+    rendererOpenReady = false;
+    rendererBootReady = false;
+  });
 
   mainWindow.on('closed', () => {
     rendererOpenReady = false;
@@ -495,17 +507,51 @@ ipcMain.handle('dialog:saveFile', async (event, rawOpts) => {
 });
 
 const SUPPORTED_OPEN_EXTS = new Set(['.md', '.txt', '.html', '.htm', '.json']);
+const MAX_PENDING_OPEN_FILES = 50;
+const FLAGS_WITH_VALUE = new Set([
+  '--log-file', '--user-data-dir', '--remote-debugging-port', '--proxy-server',
+  '--host-resolver-rules', '--lang', '--js-flags', '--inspect', '--inspect-brk',
+  '--crash-dumps-dir', '-r', '--require', '--profile-directory'
+]);
 let rendererOpenReady = false;
+let flushingPendingOpenFiles = false;
 const pendingOpenFiles = [];
 
-function extractFileArgs(argv, cwd = process.cwd()) {
+function enqueuePendingOpenFiles(paths) {
+  const existing = new Set(pendingOpenFiles.map(p => normalizeWriteQueueKey(p)));
+  for (const filePath of paths || []) {
+    if (pendingOpenFiles.length >= MAX_PENDING_OPEN_FILES) break;
+    const key = normalizeWriteQueueKey(filePath);
+    if (existing.has(key)) continue;
+    existing.add(key);
+    pendingOpenFiles.push(filePath);
+  }
+}
+
+function extractFileArgs(argv, cwd = undefined) {
   const startIdx = 1;
   const appDir = path.resolve(__dirname, '..');
   const results = [];
+  const hasValidCwd = typeof cwd === 'string' && cwd.trim().length > 0;
+  const baseCwd = cwd === undefined ? process.cwd() : (hasValidCwd ? cwd : null);
+  let afterDoubleDash = false;
   for (let i = startIdx; i < (argv || []).length; i++) {
     const raw = argv[i];
-    if (!raw || raw.startsWith('-')) continue;
-    const resolved = path.resolve(cwd || process.cwd(), raw);
+    if (typeof raw !== 'string' || !raw) continue;
+    if (!afterDoubleDash) {
+      if (raw === '--') {
+        afterDoubleDash = true;
+        continue;
+      }
+      if (raw.startsWith('-')) {
+        if (!raw.includes('=') && FLAGS_WITH_VALUE.has(raw)) {
+          i++; // skip value argument belonging to this flag
+        }
+        continue;
+      }
+    }
+    if (!baseCwd && !path.isAbsolute(raw)) continue;
+    const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(baseCwd, raw);
     if (resolved === appDir) continue;
     if (!SUPPORTED_OPEN_EXTS.has(path.extname(resolved).toLowerCase())) continue;
     try {
@@ -518,18 +564,23 @@ function extractFileArgs(argv, cwd = process.cwd()) {
 }
 
 async function flushPendingOpenFiles() {
-  if (!rendererOpenReady || !mainWindow || mainWindow.isDestroyed()) return;
-  while (pendingOpenFiles.length > 0 && rendererOpenReady && mainWindow && !mainWindow.isDestroyed()) {
-    const filePath = pendingOpenFiles.shift();
-    const res = await readNoteFile(filePath);
-    if (res && !res.error) authorizeNotePath(filePath);
-    if (mainWindow && !mainWindow.isDestroyed() && rendererOpenReady) {
+  if (flushingPendingOpenFiles || !rendererOpenReady || !mainWindow || mainWindow.isDestroyed()) return;
+  flushingPendingOpenFiles = true;
+  try {
+    while (pendingOpenFiles.length > 0 && rendererOpenReady && mainWindow && !mainWindow.isDestroyed()) {
+      const filePath = pendingOpenFiles[0];
+      const res = await readNoteFile(filePath);
+      if (!rendererOpenReady || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) {
+        break;
+      }
+      pendingOpenFiles.shift();
+      if (res && !res.error) authorizeNotePath(filePath);
       mainWindow.webContents.send('file:open', res);
     }
+  } finally {
+    flushingPendingOpenFiles = false;
   }
 }
-
-pendingOpenFiles.push(...extractFileArgs(process.argv));
 
 ipcMain.on('file:openReady', event => {
   if (isTrustedSender(event)) {
@@ -542,8 +593,9 @@ ipcMain.on('file:openReady', event => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  enqueuePendingOpenFiles(extractFileArgs(process.argv, process.cwd()));
   app.on('second-instance', (_event, commandLine, workingDirectory) => {
-    pendingOpenFiles.push(...extractFileArgs(commandLine, workingDirectory));
+    enqueuePendingOpenFiles(extractFileArgs(commandLine, workingDirectory));
     if (mainWindow && !mainWindow.isDestroyed()) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.show();

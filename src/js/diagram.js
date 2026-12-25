@@ -133,6 +133,49 @@
         </defs>
       `;
 
+      const pairGroups = new Map();
+      const pairKeyOf = (a, b) => (a < b ? `${a}\0${b}` : `${b}\0${a}`);
+      stateObj.connectors.forEach(conn => {
+        if (!conn || !isValidSafeId(conn.id)) return;
+        const fromShape = stateObj.shapes.find(s => s.id === conn.from);
+        const toShape = stateObj.shapes.find(s => s.id === conn.to);
+        if (!fromShape || !toShape) return;
+        const key = pairKeyOf(conn.from, conn.to);
+        if (!pairGroups.has(key)) pairGroups.set(key, []);
+        pairGroups.get(key).push(conn.id);
+      });
+
+      const computeOffsetBoundaryPoint = (shape, originX, originY, targetX, targetY) => {
+        const dim = getShapeDimensions(shape);
+        const cx = shape.x + dim.w / 2;
+        const cy = shape.y + dim.h / 2;
+        const dx = targetX - originX;
+        const dy = targetY - originY;
+        if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: originX, y: originY };
+        const halfW = Math.max(1, dim.w / 2);
+        const halfH = Math.max(1, dim.h / 2);
+        const ox = originX - cx;
+        const oy = originY - cy;
+        if (shape.type === 'circle') {
+          const a = (dx * dx) / (halfW * halfW) + (dy * dy) / (halfH * halfH);
+          const b = 2 * ((ox * dx) / (halfW * halfW) + (oy * dy) / (halfH * halfH));
+          const c = (ox * ox) / (halfW * halfW) + (oy * oy) / (halfH * halfH) - 1;
+          const disc = Math.max(0, b * b - 4 * a * c);
+          const t = a > 0 ? (-b + Math.sqrt(disc)) / (2 * a) : 0;
+          if (Number.isFinite(t) && t >= 0) return { x: originX + dx * t, y: originY + dy * t };
+          return computeBoundaryPoint(shape, { x: targetX, y: targetY });
+        }
+        let tx = Infinity;
+        if (dx > 0.001) tx = (halfW - ox) / dx;
+        else if (dx < -0.001) tx = (-halfW - ox) / dx;
+        let ty = Infinity;
+        if (dy > 0.001) ty = (halfH - oy) / dy;
+        else if (dy < -0.001) ty = (-halfH - oy) / dy;
+        const t = Math.min(tx, ty);
+        if (Number.isFinite(t) && t >= 0) return { x: originX + dx * t, y: originY + dy * t };
+        return computeBoundaryPoint(shape, { x: targetX, y: targetY });
+      };
+
       stateObj.connectors.forEach(conn => {
         if (!conn || !isValidSafeId(conn.id)) return;
         const fromShape = stateObj.shapes.find(s => s.id === conn.from);
@@ -144,8 +187,28 @@
         const centerFrom = { x: fromShape.x + dimFrom.w / 2, y: fromShape.y + dimFrom.h / 2 };
         const centerTo = { x: toShape.x + dimTo.w / 2, y: toShape.y + dimTo.h / 2 };
 
-        const p1 = computeBoundaryPoint(fromShape, centerTo);
-        const p2 = computeBoundaryPoint(toShape, centerFrom);
+        let p1 = computeBoundaryPoint(fromShape, centerTo);
+        let p2 = computeBoundaryPoint(toShape, centerFrom);
+        const group = conn.from !== conn.to ? (pairGroups.get(pairKeyOf(conn.from, conn.to)) || []) : [];
+        if (group.length > 1) {
+          const laneIdx = group.indexOf(conn.id);
+          const canonFrom = conn.from < conn.to ? centerFrom : centerTo;
+          const canonTo = conn.from < conn.to ? centerTo : centerFrom;
+          const cdx = canonTo.x - canonFrom.x;
+          const cdy = canonTo.y - canonFrom.y;
+          const clen = Math.hypot(cdx, cdy) || 1;
+          const nx = -cdy / clen;
+          const ny = cdx / clen;
+          const maxSafe = Math.max(4, 0.62 * Math.min(dimFrom.w / 2, dimFrom.h / 2, dimTo.w / 2, dimTo.h / 2));
+          const step = Math.min(14, (maxSafe * 2) / Math.max(1, group.length - 1));
+          const offset = (laneIdx - (group.length - 1) / 2) * step;
+          const oFromX = centerFrom.x + nx * offset;
+          const oFromY = centerFrom.y + ny * offset;
+          const oToX = centerTo.x + nx * offset;
+          const oToY = centerTo.y + ny * offset;
+          p1 = computeOffsetBoundaryPoint(fromShape, oFromX, oFromY, oToX, oToY);
+          p2 = computeOffsetBoundaryPoint(toShape, oToX, oToY, oFromX, oFromY);
+        }
         const isSelected = rt.selectedConnectorId === conn.id;
         const cType = ALLOWED_CONNECTOR_TYPES.has(conn.type) ? conn.type : 'arrow';
 
@@ -414,16 +477,16 @@
     function insertClonedDiagramAfter(refNode, sourceState) {
       const editor = getActiveEditor();
       if (!editor) return null;
-      const newDiagId = 'diag-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const newDiagId = 'diag-' + crypto.randomUUID();
       const clonedState = JSON.parse(JSON.stringify(sourceState));
       const idMap = {};
-      clonedState.shapes = (clonedState.shapes || []).map((sh, idx) => {
-        const newSid = 'sh-' + Date.now() + '-' + idx + '-' + Math.floor(Math.random() * 100);
+      clonedState.shapes = (clonedState.shapes || []).map((sh) => {
+        const newSid = 'sh-' + crypto.randomUUID();
         idMap[sh.id] = newSid;
         return { ...sh, id: newSid };
       });
-      clonedState.connectors = (clonedState.connectors || []).map((c, idx) => ({
-        id: 'conn-' + Date.now() + '-' + idx,
+      clonedState.connectors = (clonedState.connectors || []).map((c) => ({
+        id: 'conn-' + crypto.randomUUID(),
         from: idMap[c.from] || c.from,
         to: idMap[c.to] || c.to,
         type: c.type || 'arrow'
@@ -798,7 +861,7 @@
       const defaultDim = getShapeDimensions(shapeType);
 
       const offset = (stateObj.shapes.length % 5) * 28;
-      const newId = 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const newId = 'sh-' + crypto.randomUUID();
       const newShape = {
         id: newId,
         type: shapeType,
@@ -826,8 +889,13 @@
     function toggleDiagramDropdown(diagId, menuName) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
+      if (typeof persistShapeTextIfActive === 'function') persistShapeTextIfActive();
       setActiveDiagramFocus(diagId, widget);
       const rt = getDiagramRuntime(diagId, widget);
+      if (appState.activeShapeContext?.diagId === diagId) {
+        appState.activeShapeContext = null;
+      }
+      if (rt.editingShapeId) rt.editingShapeId = null;
       rt.openDropdown = rt.openDropdown === menuName ? null : menuName;
       mountDiagramWidget(widget);
     }
@@ -927,7 +995,7 @@
             existingConn.type = chosenType;
           } else {
             stateObj.connectors.push({
-              id: 'conn-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+              id: 'conn-' + crypto.randomUUID(),
               from: rt.connectSourceId,
               to: shapeId,
               type: chosenType
@@ -958,97 +1026,138 @@
       const canvasEl = widget.querySelector('.diagram-canvas');
       if (!targetShape || !shapeEl || !canvasEl) return;
 
+      const canvasRect = canvasEl.getBoundingClientRect();
       activeDrag = {
         mode: 'move-shape',
         diagId,
         widget,
+        canvasEl,
         stateObj,
         shape: targetShape,
         shapeEl,
-        canvasRect: canvasEl.getBoundingClientRect(),
+        canvasRect,
+        startCanvasLeft: canvasRect.left,
+        startCanvasTop: canvasRect.top,
         startX: ev.clientX,
         startY: ev.clientY,
         origX: targetShape.x,
-        origY: targetShape.y
+        origY: targetShape.y,
+        origW: targetShape.w,
+        origH: targetShape.h,
+        origCanvasW: stateObj.canvasW,
+        origCanvasH: stateObj.canvasH,
+        changed: false
       };
+    }
+
+    function finishActiveDiagramDrag() {
+      if (!activeDrag) return;
+      const drag = activeDrag;
+      activeDrag = null;
+      if (drag.changed) {
+        saveDiagramState(drag.widget, drag.stateObj);
+        const _ht = getActiveTab();
+        if (_ht) scheduleHistorySnapshot(_ht.id, true);
+      }
     }
 
     window.addEventListener('mousemove', function(ev) {
       if (!activeDrag) return;
       // Only move or resize while primary mouse button is actively held down
       if ((ev.buttons & 1) === 0) {
-        saveDiagramState(activeDrag.widget, activeDrag.stateObj);
-        activeDrag = null;
+        finishActiveDiagramDrag();
         return;
       }
-      const dx = ev.clientX - activeDrag.startX;
-      const dy = ev.clientY - activeDrag.startY;
+      const curCanvasEl = activeDrag.canvasEl?.isConnected ? activeDrag.canvasEl : activeDrag.widget.querySelector('.diagram-canvas');
+      const curRect = curCanvasEl ? curCanvasEl.getBoundingClientRect() : null;
+      const scrollDx = (curRect && Number.isFinite(activeDrag.startCanvasLeft)) ? (activeDrag.startCanvasLeft - curRect.left) : 0;
+      const scrollDy = (curRect && Number.isFinite(activeDrag.startCanvasTop)) ? (activeDrag.startCanvasTop - curRect.top) : 0;
+      const dx = (ev.clientX - activeDrag.startX) + scrollDx;
+      const dy = (ev.clientY - activeDrag.startY) + scrollDy;
 
       if (activeDrag.mode === 'move-shape') {
         const dim = getShapeDimensions(activeDrag.shape);
         const maxX = Math.max(10, activeDrag.canvasRect.width - dim.w - 6, activeDrag.origX);
         const maxY = Math.max(10, activeDrag.canvasRect.height - dim.h - 6, activeDrag.origY);
 
-        activeDrag.shape.x = Math.round(Math.min(maxX, Math.max(6, activeDrag.origX + dx)));
-        activeDrag.shape.y = Math.round(Math.min(maxY, Math.max(6, activeDrag.origY + dy)));
-
-        activeDrag.shapeEl.style.left = `${activeDrag.shape.x}px`;
-        activeDrag.shapeEl.style.top = `${activeDrag.shape.y}px`;
-        renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        const nextX = Math.round(Math.min(maxX, Math.max(6, activeDrag.origX + dx)));
+        const nextY = Math.round(Math.min(maxY, Math.max(6, activeDrag.origY + dy)));
+        if (nextX !== activeDrag.shape.x || nextY !== activeDrag.shape.y) {
+          activeDrag.shape.x = nextX;
+          activeDrag.shape.y = nextY;
+          activeDrag.changed = true;
+          activeDrag.shapeEl.style.left = `${nextX}px`;
+          activeDrag.shapeEl.style.top = `${nextY}px`;
+          renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        }
       } else if (activeDrag.mode === 'resize-shape') {
         const ax = activeDrag.axis || 'xy';
         const isText = activeDrag.shape && activeDrag.shape.type === 'text';
         const minW = isText ? 28 : 48;
         const minH = isText ? 22 : 32;
-        const canvasEl = activeDrag.widget.querySelector('.diagram-canvas');
         const boardLimitW = Math.max(
           Number(activeDrag.stateObj.canvasW) || 660,
-          Math.round(canvasEl?.clientWidth || 0),
+          Math.round(curCanvasEl?.clientWidth || 0),
           (Number(activeDrag.shape.x) || 0) + activeDrag.origW
         );
         const boardLimitH = Math.max(
           Number(activeDrag.stateObj.canvasH) || 300,
-          Math.round(canvasEl?.clientHeight || 0),
+          Math.round(curCanvasEl?.clientHeight || 0),
           (Number(activeDrag.shape.y) || 0) + activeDrag.origH
         );
         const maxW = Math.min(600, Math.max(minW, boardLimitW - (Number(activeDrag.shape.x) || 0) - 6));
         const maxH = Math.min(480, Math.max(minH, boardLimitH - (Number(activeDrag.shape.y) || 0) - 6));
+        let resized = false;
         if (ax === 'x' || ax === 'xy') {
-          activeDrag.shape.w = Math.round(Math.min(maxW, Math.max(minW, activeDrag.origW + dx)));
-          activeDrag.shapeEl.style.width = `${activeDrag.shape.w}px`;
+          const nextW = Math.round(Math.min(maxW, Math.max(minW, activeDrag.origW + dx)));
+          if (nextW !== activeDrag.shape.w) {
+            activeDrag.shape.w = nextW;
+            activeDrag.shapeEl.style.width = `${nextW}px`;
+            resized = true;
+          }
         }
         if (ax === 'y' || ax === 'xy') {
-          activeDrag.shape.h = Math.round(Math.min(maxH, Math.max(minH, activeDrag.origH + dy)));
-          activeDrag.shapeEl.style.height = `${activeDrag.shape.h}px`;
+          const nextH = Math.round(Math.min(maxH, Math.max(minH, activeDrag.origH + dy)));
+          if (nextH !== activeDrag.shape.h) {
+            activeDrag.shape.h = nextH;
+            activeDrag.shapeEl.style.height = `${nextH}px`;
+            resized = true;
+          }
         }
-        renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        if (resized) {
+          activeDrag.changed = true;
+          renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        }
       } else if (activeDrag.mode === 'resize-board') {
         const ax = activeDrag.axis || 'xy';
         const { minW, minH } = diagramMinBoardSize(activeDrag.stateObj);
+        let resized = false;
         if (ax === 'x' || ax === 'xy') {
-          activeDrag.stateObj.canvasW = Math.round(Math.min(3000, Math.max(minW, activeDrag.origW + dx)));
-          activeDrag.canvasEl.style.minWidth = `${activeDrag.stateObj.canvasW}px`;
+          const nextW = Math.round(Math.min(3000, Math.max(minW, activeDrag.origW + dx)));
+          if (nextW !== activeDrag.stateObj.canvasW) {
+            activeDrag.stateObj.canvasW = nextW;
+            activeDrag.canvasEl.style.minWidth = `${nextW}px`;
+            resized = true;
+          }
         }
         if (ax === 'y' || ax === 'xy') {
-          activeDrag.stateObj.canvasH = Math.round(Math.min(1800, Math.max(minH, activeDrag.origH + dy)));
-          activeDrag.canvasEl.style.height = `${activeDrag.stateObj.canvasH}px`;
+          const nextH = Math.round(Math.min(1800, Math.max(minH, activeDrag.origH + dy)));
+          if (nextH !== activeDrag.stateObj.canvasH) {
+            activeDrag.stateObj.canvasH = nextH;
+            activeDrag.canvasEl.style.height = `${nextH}px`;
+            resized = true;
+          }
         }
-        renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        if (resized) {
+          activeDrag.changed = true;
+          renderDiagramConnectorsSVG(activeDrag.widget, activeDrag.stateObj);
+        }
       }
     });
 
-    window.addEventListener('mouseup', function() {
-      if (!activeDrag) return;
-      saveDiagramState(activeDrag.widget, activeDrag.stateObj);
-      activeDrag = null;
-      { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
-    });
+    window.addEventListener('mouseup', finishActiveDiagramDrag);
 
-    window.addEventListener('blur', function() {
-      if (!activeDrag) return;
-      saveDiagramState(activeDrag.widget, activeDrag.stateObj);
-      activeDrag = null;
-    });
+    window.addEventListener('blur', finishActiveDiagramDrag);
 
     function deleteSpecificShapeInDiagram(diagId, shapeId) {
       const widget = getDiagramWidgetById(diagId);
@@ -1148,7 +1257,7 @@
       const itemsContainer = document.getElementById('diagramContextMenuItems');
       if (!menu || !itemsContainer) return;
 
-      const canPasteItem = Boolean(appState.copiedDiagramItem || appState.copiedWidget);
+      const canPasteItem = Boolean(appState.copiedDiagramItem || appState.copiedWidget?.type === 'diagram');
       let itemsHtml = '';
 
       if (targetType === 'shape' || targetType === 'connector') {
@@ -1162,7 +1271,7 @@
           <button type="button" onclick="cutSelectedInDiagram('${diagId}'); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 flex items-center justify-between">
             <span>Cortar</span><span class="text-[10px] text-slate-400">Ctrl+X</span>
           </button>
-          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
+          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}, false); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
             <span>Pegar</span><span class="text-[10px] text-slate-400">Ctrl+V</span>
           </button>
           <div class="my-1 border-t border-slate-200 dark:border-zinc-800"></div>
@@ -1172,7 +1281,7 @@
         `;
       } else {
         itemsHtml = `
-          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
+          <button type="button" ${canPasteItem ? '' : 'disabled'} onclick="pasteInDiagram('${diagId}', ${canvasX}, ${canvasY}, false); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left flex items-center justify-between ${canPasteItem ? 'hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200' : 'text-slate-300 dark:text-zinc-600 cursor-not-allowed'}">
             <span>Pegar elemento</span><span class="text-[10px] text-slate-400">Ctrl+V</span>
           </button>
           <button type="button" onclick="addShapeToDiagramAt('${diagId}', 'text', ${canvasX}, ${canvasY}); closeDiagramContextMenu();" class="w-full px-3 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 flex items-center justify-between">
@@ -1192,8 +1301,8 @@
       }
 
       itemsContainer.innerHTML = itemsHtml;
-      menu.style.left = `${Math.min(ev.clientX, window.innerWidth - 220)}px`;
-      menu.style.top = `${Math.min(ev.clientY, window.innerHeight - 190)}px`;
+      menu.style.left = `${Math.max(8, Math.min(ev.clientX, window.innerWidth - 220))}px`;
+      menu.style.top = `${Math.max(8, Math.min(ev.clientY, window.innerHeight - 190))}px`;
       menu.classList.remove('hidden');
     }
 
@@ -1204,12 +1313,17 @@
       const stateObj = parseDiagramState(widget);
       const rt = getDiagramRuntime(diagId);
       const defaultDim = getShapeDimensions(shapeType);
-      const newId = 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const canvasEl = widget.querySelector('.diagram-canvas');
+      const boardW = Math.max(defaultDim.w + 16, canvasEl?.clientWidth || Number(stateObj.canvasW) || 660);
+      const boardH = Math.max(defaultDim.h + 16, canvasEl?.clientHeight || Number(stateObj.canvasH) || 300);
+      const clampedX = Math.max(8, Math.min(Math.round(x), Math.max(8, boardW - defaultDim.w - 8)));
+      const clampedY = Math.max(8, Math.min(Math.round(y), Math.max(8, boardH - defaultDim.h - 8)));
+      const newId = 'sh-' + crypto.randomUUID();
       stateObj.shapes.push({
         id: newId,
         type: shapeType,
-        x: Math.max(8, Math.round(x)),
-        y: Math.max(8, Math.round(y)),
+        x: clampedX,
+        y: clampedY,
         w: defaultDim.w,
         h: defaultDim.h,
         html: '',
@@ -1224,6 +1338,7 @@
       saveDiagramState(widget, stateObj);
       mountDiagramWidget(widget);
       enterShapeTextEditing(diagId, newId);
+      { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
     }
 
     function copySelectedInDiagram(diagId) {
@@ -1242,7 +1357,12 @@
         : state.shapes.find(s => s.id === rt.selectedShapeId);
       if (!item) return false;
       appState.copiedWidget = null;
-      appState.copiedDiagramItem = { type: connector ? 'connector' : 'shape', value: item, diagramId: diagId };
+      appState.copiedDiagramItem = {
+        type: connector ? 'connector' : 'shape',
+        value: JSON.parse(JSON.stringify(item)),
+        diagramId: diagId,
+        pasteCount: 0
+      };
       const text = document.createElement('div');
       if (connector) {
         const definition = CONNECTOR_TYPES.find(c => c.id === (item.type || 'arrow'));
@@ -1263,29 +1383,36 @@
       showToast('Elemento cortado');
     }
 
-    function pasteInDiagram(diagId, targetX, targetY) {
+    function pasteInDiagram(diagId, targetX, targetY, allowTable = true) {
       const item = appState.copiedDiagramItem;
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return false;
       if (!item) {
         const copy = appState.copiedWidget;
         if (!copy) return false;
-        if (copy.type === 'diagram') insertClonedDiagramAfter(widget, copy.state);
-        else if (copy.type === 'table') insertClonedTableAfter(widget, copy.state);
-        else return false;
-        scheduleHistorySnapshot(getActiveTab().id, true);
-        showToast(copy.type === 'table' ? 'Tabla pegada' : 'Pizarra pegada');
-        return true;
+        if (copy.type === 'diagram') {
+          insertClonedDiagramAfter(widget, copy.state);
+          scheduleHistorySnapshot(getActiveTab().id, true);
+          showToast('Pizarra pegada');
+          return true;
+        }
+        if (allowTable && copy.type === 'table') {
+          insertClonedTableAfter(widget, copy.state);
+          scheduleHistorySnapshot(getActiveTab().id, true);
+          showToast('Tabla pegada');
+          return true;
+        }
+        return false;
       }
       setActiveDiagramFocus(diagId);
       const stateObj = parseDiagramState(widget);
       const rt = getDiagramRuntime(diagId);
       if (item.type === 'connector') {
-        const { from, to, type } = item.value;
+        const { from, to } = item.value;
         const hasEndpoints = item.diagramId === diagId && [from, to].every(id => stateObj.shapes.some(s => s.id === id));
         if (!hasEndpoints) {
-          startDiagramConnectWithType(diagId, type || 'arrow');
-          return true;
+          showToast(t('No se puede pegar la conexión: faltan las figuras de origen o destino', 'Cannot paste connector: source or target shape is missing'));
+          return false;
         }
         const connector = { ...item.value, id: 'conn-' + crypto.randomUUID() };
         stateObj.connectors.push(connector);
@@ -1298,20 +1425,19 @@
         showToast('Conexión pegada');
         return true;
       }
-      const cloned = { ...item.value };
-      const newId = 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+      const cloned = JSON.parse(JSON.stringify(item.value));
+      const newId = 'sh-' + crypto.randomUUID();
       const canvas = widget.querySelector('.diagram-canvas');
-      const canvasW = canvas.clientWidth;
-      const canvasH = canvas.clientHeight;
+      const canvasW = canvas?.clientWidth || Number(stateObj.canvasW) || 660;
+      const canvasH = canvas?.clientHeight || Number(stateObj.canvasH) || 300;
       const dim = getShapeDimensions(cloned);
-      const px = typeof targetX === 'number' ? targetX : (Number(cloned.x) || 40) + 24;
-      const py = typeof targetY === 'number' ? targetY : (Number(cloned.y) || 40) + 24;
+      const hasExplicitCoords = typeof targetX === 'number' && typeof targetY === 'number';
+      if (!hasExplicitCoords) item.pasteCount = (item.pasteCount || 0) + 1;
+      const px = hasExplicitCoords ? targetX : (Number(item.value.x) || 40) + 24 * (item.pasteCount || 1);
+      const py = hasExplicitCoords ? targetY : (Number(item.value.y) || 40) + 24 * (item.pasteCount || 1);
       cloned.id = newId;
       cloned.x = Math.round(Math.min(Math.max(8, canvasW - dim.w - 8), Math.max(8, px)));
       cloned.y = Math.round(Math.min(Math.max(8, canvasH - dim.h - 8), Math.max(8, py)));
-      // Shift source reference slightly so repeated Ctrl+V cascades neatly
-      item.value.x = cloned.x;
-      item.value.y = cloned.y;
 
       stateObj.shapes.push(cloned);
       rt.selectedShapeId = newId;
@@ -1327,10 +1453,20 @@
     function removeEntireDiagram(diagId) {
       const widget = getDiagramWidgetById(diagId);
       if (!widget) return;
+      const rt = getDiagramRuntime(diagId, widget);
+      if (rt) {
+        rt.editingShapeId = null;
+        rt.selectedShapeId = null;
+        rt.selectedConnectorId = null;
+        rt.connectMode = false;
+        rt.connectSourceId = null;
+      }
       if (appState.activeDiagramId === diagId) {
         appState.activeDiagramId = null;
       }
-      appState.activeShapeContext = null;
+      if (appState.activeShapeContext?.diagId === diagId || !appState.activeShapeContext?.textEl?.isConnected) {
+        appState.activeShapeContext = null;
+      }
       widget.remove();
       handleLiveSheetInput();
       const _t = getActiveTab(); if (_t) scheduleHistorySnapshot(_t.id, true);

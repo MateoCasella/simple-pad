@@ -147,6 +147,31 @@ module.exports = async function testVersions({ run, reload, window }) {
   assert.equal((await run(() => noteVersions.list('grande-B')))[0].title, 'grande-B',
     'Una versión que excede el presupuesto no elimina la última recuperable');
 
+  // Regresión Severidad Media (BUG-73): dotfile .gitignore preserva prefijo y ignoredWords
+  const bug73 = await run(async () => {
+    createNewTab();
+    const tab = getActiveTab();
+    tab.title = '.gitignore';
+    tab.ignoredWords = ['node_modules'];
+    getActiveEditor().innerHTML = '<div>node_modules</div>';
+    handleLiveSheetInput(true);
+    await noteVersions.captureManual(tab);
+    const items = await noteVersions.list(tab.id);
+    const dotItem = items.find(it => it.title === '.gitignore');
+    if (!dotItem) return { ok: false, count: items.length };
+    await noteVersions.open();
+    document.getElementById('versionChoices').value = String(dotItem.id);
+    await noteVersions.preview();
+    noteVersions.restore();
+    const restored = getActiveTab();
+    return {
+      ok: restored.title.startsWith('.gitignore (') &&
+        Array.isArray(restored.ignoredWords) &&
+        restored.ignoredWords.includes('node_modules')
+    };
+  });
+  assert.deepEqual(bug73, { ok: true }, 'BUG-73 dotfile title & ignoredWords');
+
   const helper = path.join(__dirname, 'version-restart.cjs');
   const profile = fs.mkdtempSync(path.join(process.env.NOTAS_TEST_WORKSPACE, 'historial-reinicio-'));
   for (const phase of ['write', 'read']) {

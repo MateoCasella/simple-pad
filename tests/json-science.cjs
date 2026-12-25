@@ -213,4 +213,85 @@ module.exports = async function testJsonAndScience({ run, reload, key }) {
   });
   assert.equal(codeScrollSync.preTop, codeScrollSync.taTop);
   assert.equal(codeScrollSync.preLeft, codeScrollSync.taLeft);
+
+  // Regresiones Severidad Media (BUG-47 a BUG-52)
+  const mediaScience = await run(() => {
+    // BUG-47: jsonPasteOnSheet handles Text node target
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div></div>';
+    const tn = document.createTextNode('');
+    ed.firstElementChild.appendChild(tn);
+    const r = document.createRange();
+    r.setStart(tn, 0); r.collapse(true);
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    let prevented = false;
+    jsonPasteOnSheet({
+      target: tn,
+      clipboardData: { getData: t => t === 'text/plain' ? '{"a":1}' : '' },
+      preventDefault: () => { prevented = true; }
+    });
+    const bug47Ok = prevented && Boolean(ed.querySelector('.code-widget'));
+
+    // BUG-48: acceptScienceAutocomplete refuses invalid command slice
+    createNewTab();
+    insertMathWidgetInSheet('\\frac{1}{2}', 'math');
+    const mw = getActiveEditor().querySelector('.math-widget');
+    const mta = mw.querySelector('textarea.math-input-layer');
+    mta.value = '\\frac{1}{2}';
+    mta.setSelectionRange(9, 9);
+    sciAcState.open = true;
+    sciAcState.mathId = mw.dataset.mathId;
+    sciAcState.textarea = mta;
+    sciAcState.startIdx = 5;
+    sciAcState.items = [{ cmd: '\\sqrt{x}', desc: 'sqrt' }];
+    sciAcState.selectedIdx = 0;
+    acceptScienceAutocomplete(0);
+    const bug48Ok = mta.value === '\\frac{1}{2}';
+
+    // BUG-49: toggleMathPreviewOnly records undo snapshot
+    const beforePreview = parseMathWidgetState(mw).previewOnly;
+    toggleMathPreviewOnly(mw.dataset.mathId);
+    const afterPreview = parseMathWidgetState(getActiveEditor().querySelector('.math-widget')).previewOnly;
+    undoEdit();
+    const restoredPreview = parseMathWidgetState(getActiveEditor().querySelector('.math-widget')).previewOnly;
+    const bug49Ok = beforePreview !== afterPreview && restoredPreview === beforePreview;
+
+    // BUG-50: language-specific syntax highlighter
+    const jsRegex = highlightCodeByLanguage('const r = /a"b/; const x = 1;', 'javascript');
+    const jsMember = highlightCodeByLanguage('obj.return + return', 'javascript');
+    const htmlApos = highlightCodeByLanguage("<p>Don't stop</p>", 'html');
+    const sqlEsc = highlightCodeByLanguage("SELECT 'it''s' FROM t;", 'sql');
+    const jsonSingle = highlightCodeByLanguage("{'a': 1}", 'json');
+    const bug50Ok = jsRegex.includes('tok-str') &&
+      !jsMember.includes('.<span class="tok-kw">return</span>') &&
+      jsMember.includes('+ <span class="tok-kw">return</span>') &&
+      !htmlApos.includes('tok-str">\' stop') &&
+      sqlEsc.includes('<span class="tok-str">\'it\'\'s\'</span>') &&
+      !jsonSingle.includes('tok-str">\'a\'');
+
+    // BUG-51: Split View unique math/code dropdown IDs
+    createNewTab();
+    insertMathWidgetInSheet('x^2', 'math');
+    insertCodeWidgetWithLang('javascript');
+    handleLiveSheetInput(true);
+    const tid = getActiveTab().id;
+    toggleSplitView(true);
+    selectSplitTab(tid);
+    const ids = [...document.querySelectorAll('[id]')].map(el => el.id).filter(id => id.startsWith('codeLangMenu-') || id.startsWith('mathMenu-'));
+    const bug51Ok = ids.length >= 2 && new Set(ids).size === ids.length;
+    toggleSplitView(false);
+
+    // BUG-52: .tok-kw and .tok-com match textarea glyph metrics
+    const kw = document.createElement('span'); kw.className = 'tok-kw';
+    const com = document.createElement('span'); com.className = 'tok-com';
+    document.body.append(kw, com);
+    const bug52Ok = getComputedStyle(kw).fontWeight === '400' && getComputedStyle(com).fontStyle === 'normal';
+    kw.remove(); com.remove();
+
+    return { bug47Ok, bug48Ok, bug49Ok, bug50Ok, bug51Ok, bug52Ok };
+  });
+  assert.deepEqual(mediaScience, {
+    bug47Ok: true, bug48Ok: true, bug49Ok: true, bug50Ok: true, bug51Ok: true, bug52Ok: true
+  }, 'Regresiones Severidad Media en json-science');
 };

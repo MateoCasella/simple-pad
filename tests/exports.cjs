@@ -349,6 +349,62 @@ module.exports = async function testExports({ run, reload, window }) {
     rejectedHtmlCount: true
   }, 'Importaciones HTML/JSON/TXT deben validar tipos de widget y sanitizar data-state');
 
+  // Regresiones Severidad Media (BUG-60, BUG-61, BUG-62, BUG-65)
+  const mediaExports = await run(async () => {
+    // BUG-60: nested/combined/balanced Markdown inline & @tab mention
+    const h1 = convertMarkdownToTabHtml('**`code`**');
+    const h2 = convertMarkdownToTabHtml('**[Wiki](https://en.wikipedia.org/wiki/Foo_(bar))**');
+    const h3 = convertMarkdownToTabHtml('**bold *ital* end**');
+    const h4 = convertMarkdownToTabHtml('**2 * 3 = 6**');
+    const h5 = convertMarkdownToTabHtml('[@Note [v1].md](simplepad:tab/tab-nonexistent-99)');
+    const bug60Ok = /<b|strong/i.test(h1) && h1.includes('<code>code</code>') &&
+      h2.includes('https://en.wikipedia.org/wiki/Foo_(bar)') &&
+      /<b|strong/i.test(h3) && /<i|em/i.test(h3) &&
+      h4.includes('2 * 3 = 6') &&
+      h5.includes('tab-mention-chip') && h5.includes('tab-nonexistent-99');
+
+    // BUG-61: GFM table escaped backslash before pipe & multiline code round-trip
+    const tmp = document.createElement('div');
+    tmp.innerHTML = convertMarkdownToTabHtml('| H1 | H2 |\n| --- | --- |\n| a \\\\| b \\| c |\n');
+    const rows = parseTableState(tmp.querySelector('.table-widget')).rows[0] || [];
+    const round = convertTabHtmlToMarkdown(convertMarkdownToTabHtml('| Code |\n| --- |\n| `line1<br>line2` |\n'), 't.md');
+    const bug61Ok = rows.length === 2 && rows[0].includes('\\') && rows[1].includes('|') &&
+      round.includes('line1') && round.includes('line2');
+
+    // BUG-62: preserve .htm ext & avoid silent rich-format loss for .txt
+    createNewTab();
+    const tab = getActiveTab();
+    tab.title = 'pagina.htm';
+    tab.filePath = null;
+    getActiveEditor().innerHTML = '<div><code>abc</code></div>';
+    const savedExts = [];
+    const origSave = window.simplePadDesktop;
+    window.simplePadDesktop = { isDesktop: true, saveFile: async opts => { savedExts.push(opts.ext); return { canceled: true }; } };
+    try {
+      await quickSaveActiveTab();
+      tab.title = 'nota.txt';
+      await quickSaveActiveTab();
+    } finally {
+      window.simplePadDesktop = origSave;
+    }
+    const bug62Ok = savedExts[0] === 'htm' && savedExts[1] === 'md';
+
+    // BUG-65: buildExportNote preserves .tok-* & #noteExportStyles includes rules
+    createNewTab();
+    insertCodeWidgetWithLang('javascript');
+    const ta = getActiveEditor().querySelector('.code-widget textarea.code-input-layer');
+    ta.value = 'const a = 1;';
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    const exported = buildExportNote();
+    const styles = document.getElementById('noteExportStyles')?.textContent || '';
+    const bug65Ok = Boolean(exported.querySelector('pre code .tok-kw')) &&
+      styles.includes('.exported-note .tok-kw') &&
+      styles.includes('.exported-note mark');
+
+    return { bug60Ok, bug61Ok, bug62Ok, bug65Ok };
+  });
+  assert.deepEqual(mediaExports, { bug60Ok: true, bug61Ok: true, bug62Ok: true, bug65Ok: true }, 'Regresiones Severidad Media en exports');
+
   const {spawnSync} = require('node:child_process');
   const fs = require('node:fs');
   const path = require('node:path');

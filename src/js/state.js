@@ -182,6 +182,11 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     function applyHistoryHtmlToActiveTab(targetHtml) {
       closeCommandPalette();
       closeWordAutocomplete();
+      appState.activeShapeContext = null;
+      if (appState.activeDiagramId && typeof diagramRuntime !== 'undefined') {
+        const rt = diagramRuntime[appState.activeDiagramId];
+        if (rt) rt.editingShapeId = null;
+      }
       const tab = getActiveTab();
       const editor = getActiveEditor();
       if (!tab || !editor) return;
@@ -263,10 +268,12 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
       const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_.:-]+$/.test(id);
       const validNote = t => t && validId(t.id) && typeof t.title === 'string' && typeof t.html === 'string' &&
         (t.ignoredWords === undefined || (Array.isArray(t.ignoredWords) && t.ignoredWords.every(w => typeof w === 'string')));
+      const validDeletedAt = ts => Number.isFinite(ts) && ts >= 0 && ts <= 8.64e15 && !Number.isNaN(new Date(ts).getTime());
       if (!snapshot || !Array.isArray(snapshot.tabs) || !snapshot.tabs.length ||
           !snapshot.tabs.every(validNote) || new Set(snapshot.tabs.map(t => t.id)).size !== snapshot.tabs.length) return false;
       if (snapshot.trash !== undefined && (!Array.isArray(snapshot.trash) ||
-          !snapshot.trash.every(t => validNote(t) && Number.isFinite(t.deletedAt)))) return false;
+          !snapshot.trash.every(t => validNote(t) && validDeletedAt(t.deletedAt)) ||
+          new Set(snapshot.trash.map(t => t.id)).size !== snapshot.trash.length)) return false;
       return true;
     }
 
@@ -354,10 +361,14 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         if (old && other && noteVersions.keyOf(old) === noteVersions.keyOf(local) &&
             noteVersions.keyOf(other) !== noteVersions.keyOf(local)) {
           // A different document was imported under the same tab ID. Preserve the
-          // local edit as a copy with its own original history and file association.
+          // local edit as an unlinked copy so two tabs never overwrite the same file.
           const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
           const title = local.title.replace(/(\.(?:md|txt|html?|json))?$/i, ' (otra ventana)$1');
-          merged.set(copyId, { ...local, id: copyId, versionKey: noteVersions.keyOf(local), title });
+          const copy = { ...local, id: copyId, versionKey: noteVersions.keyOf(local), title };
+          delete copy.filePath;
+          delete copy.diskCheckpoint;
+          delete copy.diskConflict;
+          merged.set(copyId, copy);
           recovered.push(copyId);
           continue;
         }
@@ -370,16 +381,22 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
         if (mergedIgnored.length) combined.ignoredWords = mergedIgnored;
         else delete combined.ignoredWords;
         let conflicting = false;
-        for (const field of Object.keys(local)) {
+        const allFields = new Set([...Object.keys(local), ...Object.keys(old || {}), ...Object.keys(other || {})]);
+        for (const field of allFields) {
           if (field === 'ignoredWords') continue;
           if (sameSessionValue(local[field], old?.[field])) continue;
           if (!sameSessionValue(other[field], old?.[field]) && !sameSessionValue(other[field], local[field])) conflicting = true;
-          combined[field] = local[field];
+          if (local[field] === undefined) delete combined[field];
+          else combined[field] = local[field];
         }
         if (conflicting) {
           const copyId = id + '-conflict-' + sessionWriter + '-' + revision;
           const title = other.title.replace(/(\.(?:md|txt|html?|json))?$/i, ' (otra ventana)$1');
-          merged.set(copyId, { ...other, id: copyId, versionKey: copyId, title });
+          const copy = { ...other, id: copyId, versionKey: copyId, title };
+          delete copy.filePath;
+          delete copy.diskCheckpoint;
+          delete copy.diskConflict;
+          merged.set(copyId, copy);
           recovered.push(copyId);
         }
         merged.set(id, combined);
@@ -616,8 +633,25 @@ const STORAGE_KEY = 'notepad_pro_single_live_v12';
     function loadSavedTabs() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) applySessionSnapshot(JSON.parse(raw));
-      } catch (e) {}
+        if (raw) {
+          let parsed = null;
+          let valid = false;
+          try {
+            parsed = JSON.parse(raw);
+            valid = applySessionSnapshot(parsed);
+          } catch (_) {
+            valid = false;
+          }
+          if (!valid) {
+            try { localStorage.setItem(STORAGE_KEY + '_corrupt_backup', raw); } catch (_) {}
+            const warn = document.getElementById('sessionSaveWarning');
+            if (warn) warn.hidden = false;
+          }
+        }
+      } catch (e) {
+        const warn = document.getElementById('sessionSaveWarning');
+        if (warn) warn.hidden = false;
+      }
       rememberStoredSession(getSessionSnapshot());
       purgeExpiredTrash();
       noteVersions.seed(appState.tabs, appState.trash);

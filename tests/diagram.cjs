@@ -440,4 +440,94 @@ module.exports = async function testDiagramsAndTables({ run, key }) {
     clearedSource: true,
     clearedConn: true
   }, 'Regresiones Severidad Alta en diagram.js');
+
+  // Regresiones Severidad Media (BUG-53 a BUG-59)
+  const diagMedia = await run(() => {
+    createNewTab();
+    insertDiagramInSheet();
+    const tabId = getActiveTab().id;
+    const diag = getActiveEditor().querySelector('.diagram-widget');
+    const diagId = diag.dataset.diagramId;
+    const st = parseDiagramState(diag);
+
+    // BUG-53: parallel/bidirectional connectors get distinct perpendicular lanes
+    st.connectors = [
+      { id: 'c1', from: st.shapes[0].id, to: st.shapes[1].id, type: 'arrow', label: 'A' },
+      { id: 'c2', from: st.shapes[1].id, to: st.shapes[0].id, type: 'arrow', label: 'B' }
+    ];
+    saveDiagramState(diag, st);
+    mountDiagramWidget(diag);
+    const mids = [...diag.querySelectorAll('svg .diagram-connector-line')].map(el =>
+      `${((Number(el.getAttribute('x1')) + Number(el.getAttribute('x2'))) / 2).toFixed(1)},${((Number(el.getAttribute('y1')) + Number(el.getAttribute('y2'))) / 2).toFixed(1)}`
+    );
+    const bug53Ok = mids.length === 2 && new Set(mids).size === 2;
+
+    // BUG-54 & BUG-56: addShapeToDiagramAt clamps and records snapshot; no snapshot on unmoved click
+    const hBeforeAdd = (tabHistory[tabId]?.undo || []).length;
+    addShapeToDiagramAt(diagId, 'rect', 99999, 99999);
+    const stAdd = parseDiagramState(diag);
+    const last = stAdd.shapes[stAdd.shapes.length - 1];
+    const canvas = diag.querySelector('.diagram-canvas');
+    const boardW = Math.max(stAdd.canvasW, canvas?.clientWidth || 0);
+    const boardH = Math.max(stAdd.canvasH, canvas?.clientHeight || 0);
+    const hAfterAdd = (tabHistory[tabId]?.undo || []).length;
+    const shEl = diag.querySelector('.diagram-shape');
+    const hBeforeClick = (tabHistory[tabId]?.undo || []).length;
+    shEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0, clientX: 10, clientY: 10 }));
+    const hAfterClick = (tabHistory[tabId]?.undo || []).length;
+    const bug54_56Ok = last.x + last.w <= boardW + 2 && last.y + last.h <= boardH + 2 &&
+      hAfterAdd > hBeforeAdd && hAfterClick === hBeforeClick;
+
+    // BUG-55: diagram context menu guards table paste, clamps coords, closes on resize & toolbar contextmenu
+    appState.copiedDiagramItem = null;
+    appState.copiedWidget = { type: 'table', state: {} };
+    canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 4, clientY: 4 }));
+    const menu = document.getElementById('diagramContextMenu');
+    const pasteBtn = [...menu.querySelectorAll('button')].find(b => /Pegar|Paste/i.test(b.textContent));
+    const leftOk = parseFloat(menu.style.left) >= 8 && parseFloat(menu.style.top) >= 8;
+    const pasteDisabled = Boolean(pasteBtn && pasteBtn.disabled);
+    window.dispatchEvent(new Event('resize'));
+    const closedResize = menu.classList.contains('hidden');
+    canvas.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+    diag.querySelector('.diagram-toolbar').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }));
+    const closedToolbar = menu.classList.contains('hidden');
+    appState.copiedWidget = null;
+    const bug55Ok = leftOk && pasteDisabled && closedResize && closedToolbar;
+
+    // BUG-57: UUID IDs, non-mutating pasteCount, missing connector guard
+    const uuidRe = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const origX = stAdd.shapes[0].x;
+    appState.copiedDiagramItem = { type: 'shape', value: structuredClone(stAdd.shapes[0]), diagramId: diagId, pasteCount: 0 };
+    pasteInDiagram(diagId);
+    pasteInDiagram(diagId);
+    const nonMut = appState.copiedDiagramItem.value.x === origX && appState.copiedDiagramItem.pasteCount === 2;
+    appState.copiedDiagramItem = { type: 'connector', value: { id: 'x', from: 'nope-1', to: 'nope-2', type: 'arrow' }, diagramId: diagId, pasteCount: 0 };
+    const missingRes = pasteInDiagram(diagId);
+    const bug57Ok = uuidRe.test(diagId) && nonMut && missingRes === false && !getDiagramRuntime(diagId, diag).connectMode;
+    appState.copiedDiagramItem = null;
+
+    // BUG-58: removeEntireDiagram & undoEdit clear activeShapeContext
+    appState.activeShapeContext = { diagId, shapeId: stAdd.shapes[0].id };
+    removeEntireDiagram(diagId);
+    const clrRemove = appState.activeShapeContext === null;
+    appState.activeShapeContext = { diagId, shapeId: stAdd.shapes[0].id };
+    undoEdit();
+    const clrUndo = appState.activeShapeContext === null;
+    const bug58Ok = clrRemove && clrUndo;
+
+    // BUG-59: diagram text stays 12px under editor zoom
+    const prevZoom = appState.zoomPercent;
+    appState.zoomPercent = 180;
+    applyVisualPreferences();
+    const diagTxt = getActiveEditor().querySelector('.diagram-shape-text');
+    const bug59Ok = Boolean(diagTxt) && getComputedStyle(diagTxt).fontSize === '12px';
+    appState.zoomPercent = prevZoom;
+    applyVisualPreferences();
+
+    return { bug53Ok, bug54_56Ok, bug55Ok, bug57Ok, bug58Ok, bug59Ok };
+  });
+  assert.deepEqual(diagMedia, {
+    bug53Ok: true, bug54_56Ok: true, bug55Ok: true, bug57Ok: true, bug58Ok: true, bug59Ok: true
+  }, 'Regresiones Severidad Media en diagram.js');
 };

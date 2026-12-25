@@ -39,10 +39,36 @@ jobs:
           }
 
       - name: Build portable Windows executable (.exe)
-        run: npm run build:portable -- --publish never
+        run: npm run build:portable
 
       - name: Build Windows x64 installer (.exe)
         run: npm run build
+
+      - name: Verify Windows installer & ASAR integrity
+        shell: pwsh
+        run: |
+          $logFile = Join-Path $env:RUNNER_TEMP 'win-installer-test.txt'
+          $exitCode = 0
+          & {
+            $ErrorActionPreference = 'Stop'
+            try {
+              $version = (Get-Content -LiteralPath "package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+              $setup = "dist/Simple-Pad-$version-Setup-x64.exe"
+              if (!(Test-Path -LiteralPath $setup)) { throw "Installer missing: $setup" }
+              $exes = @(Get-ChildItem -Path "dist" -Filter "*.exe" -File)
+              if ($exes.Count -lt 2) { throw "Expected both Setup and portable .exe artifacts in dist/, found $($exes.Count)" }
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/windows-installer.ps1 -Installer $setup
+              if ($LASTEXITCODE -ne 0) { $script:exitCode = $LASTEXITCODE }
+            } catch {
+              $_ | Out-String
+              $script:exitCode = 1
+            }
+          } 2>&1 | Tee-Object -FilePath $logFile
+          if ($exitCode -ne 0) {
+            $tail = (Get-Content -LiteralPath $logFile -Tail 60 | ForEach-Object { $_ -replace '%','%25' -replace "`r",'' }) -join '%0A'
+            Write-Output "::error title=windows-installer failed::$tail"
+            exit $exitCode
+          }
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

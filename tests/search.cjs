@@ -288,4 +288,39 @@ module.exports = async ({run, key, reload}) => {
   });
   assert.equal(redosRes.counter, 'Err', 'BUG-29 counter');
   assert.ok(redosRes.elapsed < 200, `BUG-29 elapsed ${redosRes.elapsed}ms`);
+
+  // Regresiones Severidad Media (BUG-63, BUG-64, BUG-66)
+  const mediaSearch = await run(() => {
+    // BUG-63: regex .* replace-all yields single X
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div>hola</div>';
+    toggleFindReplaceBar(true);
+    if (!appState.findUseRegex) toggleFindOption('regex');
+    document.getElementById('findInput').value = '.*';
+    document.getElementById('replaceInput').value = 'X';
+    runFindPreview();
+    replaceFindMatches(true);
+    const bug63Text = getPlainTextFromEditor().trim();
+    if (appState.findUseRegex) toggleFindOption('regex');
+
+    // BUG-64: jumpToGlobalSearchMatch guards deleted tab
+    const prevActive = appState.activeTabId;
+    jumpToGlobalSearchMatch('nonexistent-tab-xyz', 'foo', 0);
+    const bug64Ok = appState.activeTabId === prevActive;
+
+    // BUG-66: replaceFindMatches ignores .tab-mention-chip
+    createNewTab();
+    const ed2 = getActiveEditor();
+    ed2.innerHTML = '<div>hola <span class="tab-mention-chip" contenteditable="false" data-tab-id="t1">@hola</span> hola</div>';
+    document.getElementById('findInput').value = 'hola';
+    document.getElementById('replaceInput').value = 'chau';
+    runFindPreview();
+    replaceFindMatches(true);
+    const bug66Chip = ed2.querySelector('.tab-mention-chip')?.textContent;
+    const bug66Text = ed2.textContent;
+    toggleFindReplaceBar(false);
+    return { bug63Text, bug64Ok, bug66Chip, bug66Ok: bug66Text.startsWith('chau @hola chau') };
+  });
+  assert.deepEqual(mediaSearch, { bug63Text: 'X', bug64Ok: true, bug66Chip: '@hola', bug66Ok: true }, 'Regresiones Severidad Media en search');
 };

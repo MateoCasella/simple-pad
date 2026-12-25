@@ -191,43 +191,96 @@
       return 'javascript';
     }
 
-    function parseMarkdownInlineToHtml(text) {
-      function format(value) {
-        return escapeHtml(value)
-          .replace(/&lt;u&gt;([\s\S]*?)&lt;\/u&gt;/gi, '<u>$1</u>')
-          .replace(/==([^=]+)==/g, '<span style="background-color:#fef08a;color:#0f172a">$1</span>')
-          .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-          .replace(/~~([^~]+)~~/g, '<s>$1</s>')
-          .replace(/(?<!\*)\*([^*]+)\*(?!\*)/g, '<i>$1</i>');
+    function decodeBasicHtmlEntities(str) {
+      return String(str || '')
+        .replace(/&#10;/g, '\n')
+        .replace(/&#13;/g, '\r')
+        .replace(/&#124;/g, '|')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&amp;/g, '&');
+    }
+
+    function parseMarkdownInlineToHtml(text, options = {}) {
+      const source = String(text || '');
+      const placeholders = [];
+      const tokenPrefix = '\u0001SPPH';
+      const tokenSuffix = '\u0002';
+      const stash = html => {
+        const key = `${tokenPrefix}${placeholders.length}${tokenSuffix}`;
+        placeholders.push(html);
+        return key;
+      };
+
+      // Neutralize any literal sentinel character in source text.
+      let work = source.replace(/\u0001/g, '\uFFFD').replace(/\u0002/g, '\uFFFD');
+
+      if (options.allowBrHtml) {
+        work = work.replace(/<code>([\s\S]*?)<\/code>/gi, (_m, inner) => {
+          return stash('<code>' + escapeHtml(decodeBasicHtmlEntities(inner)) + '</code>');
+        });
       }
-      const token = /(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:|simplepad:tab\/)[^)\s]+)\)/gi;
-      let html = '', end = 0;
-      for (const match of text.matchAll(token)) {
-        html += format(text.slice(end, match.index));
-        if (match[1]) {
-          const literal = /^ .* $/.test(match[2]) && match[2].trim() ? match[2].slice(1, -1) : match[2];
-          html += '<code>' + escapeHtml(literal) + '</code>';
-        } else if (/^simplepad:tab\/([\w.:-]+)$/i.test(match[4])) {
-          const targetId = match[4].slice('simplepad:tab/'.length);
-          const tabMatch = (typeof appState !== 'undefined' && appState.tabs) ? appState.tabs.find(tab => tab.id === targetId) : null;
-          const title = (tabMatch?.title) || match[3].replace(/^@/, '').trim() || 'nota';
-          const chip = document.createElement('span');
-          chip.className = 'tab-mention-chip';
-          chip.setAttribute('contenteditable', 'false');
-          chip.setAttribute('data-target-tab-id', targetId);
-          chip.setAttribute('onclick', `openMentionedTab('${targetId}')`);
-          chip.title = (typeof t === 'function' ? t('Ir a ', 'Go to ') : 'Ir a ') + title;
-          chip.textContent = '@' + title;
-          html += chip.outerHTML;
-        } else {
-          const anchor = document.createElement('a');
-          anchor.setAttribute('href', match[4]);
-          anchor.innerHTML = format(match[3]);
-          html += anchor.outerHTML;
-        }
-        end = match.index + match[0].length;
+
+      work = work.replace(/(?<!`)(`+)(?!`)([\s\S]*?)(?<!`)\1(?!`)/g, (_m, _ticks, content) => {
+        const literal = /^ .* $/.test(content) && content.trim() ? content.slice(1, -1) : content;
+        return stash('<code>' + escapeHtml(literal) + '</code>');
+      });
+
+      const makeMentionChip = (targetId, rawLabel) => {
+        const tabMatch = (typeof appState !== 'undefined' && appState.tabs) ? appState.tabs.find(tab => tab.id === targetId) : null;
+        const title = (tabMatch?.title) || rawLabel.replace(/^@/, '').trim() || 'nota';
+        const chip = document.createElement('span');
+        chip.className = 'tab-mention-chip';
+        chip.setAttribute('contenteditable', 'false');
+        chip.setAttribute('data-target-tab-id', targetId);
+        chip.setAttribute('onclick', `openMentionedTab('${targetId}')`);
+        chip.title = (typeof t === 'function' ? t('Ir a ', 'Go to ') : 'Ir a ') + title;
+        chip.textContent = '@' + title;
+        return chip.outerHTML;
+      };
+
+      work = work.replace(/\[@([^\n]+?)\]\(simplepad:tab\/([\w.:-]+)\)/gi, (_m, rawLabel, targetId) => {
+        return stash(makeMentionChip(targetId, rawLabel));
+      });
+
+      work = work.replace(/\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:https?:\/\/|mailto:)(?:[^()\s]|\([^()\s]*\))+)\)/gi, (_m, label, url) => {
+        const anchor = document.createElement('a');
+        anchor.setAttribute('href', url);
+        anchor.innerHTML = parseMarkdownInlineToHtml(label, { allowBrHtml: options.allowBrHtml });
+        return stash(anchor.outerHTML);
+      });
+
+      if (options.allowBrHtml) {
+        work = work.replace(/<br\s*\/?>/gi, () => stash('<br>'));
       }
-      return html + format(text.slice(end));
+
+      let formatted = escapeHtml(work);
+      // Apply nested inline formatting iteratively (handles bold+italic, bold+code, bold+link, internal *, =, ~).
+      let prev;
+      let passes = 0;
+      do {
+        prev = formatted;
+        formatted = formatted
+          .replace(/&lt;u&gt;([\s\S]+?)&lt;\/u&gt;/gi, '<u>$1</u>')
+          .replace(/==(?=\S)([\s\S]*?\S)==/g, '<span style="background-color:#fef08a;color:#0f172a">$1</span>')
+          .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<b>$1</b>')
+          .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<s>$1</s>')
+          .replace(/(?<!\*)\*(?!\s|\*)([\s\S]*?[^\s*])\*(?!\*)/g, '<i>$1</i>');
+        passes++;
+      } while (formatted !== prev && passes < 5);
+
+      formatted = formatted.replace(/\n/g, '<br>');
+
+      const restoreRe = /\u0001SPPH(\d+)\u0002/g;
+      let restored = formatted;
+      let rPasses = 0;
+      while (restored.includes(tokenPrefix) && rPasses < 5) {
+        restored = restored.replace(restoreRe, (_m, idx) => placeholders[Number(idx)] ?? '');
+        rPasses++;
+      }
+      return restored;
     }
 
     function buildDiagramWidgetHtmlFromMermaid(mermaidCode) {
@@ -420,13 +473,46 @@
 
         // 3. GFM Table (| col1 | col2 | followed by | --- | --- |)
         if (trimmed.startsWith('|') && trimmed.endsWith('|') && i + 1 < lines.length && /^\|[\s:|\-]+\|$/.test(lines[i + 1].trim())) {
-          const splitRow = r => r.trim().slice(1, -1).split(/(?<!\\)\|/).map(c => c.replace(/\\\|/g, '|').trim());
-          const cellHtml = c => c.split(/<br\s*\/?>/i).map(part => parseMarkdownInlineToHtml(part)).join('<br>');
-          const headers = splitRow(trimmed).map(cellHtml);
+          const splitGfmTableRow = r => {
+            const inner = r.trim().slice(1, -1);
+            const cells = [];
+            let buf = '';
+            let backtickLen = 0;
+            for (let k = 0; k < inner.length; k++) {
+              const ch = inner[k];
+              if (ch === '`') {
+                let run = 1;
+                while (k + run < inner.length && inner[k + run] === '`') run++;
+                if (backtickLen === 0) backtickLen = run;
+                else if (backtickLen === run) backtickLen = 0;
+                buf += inner.slice(k, k + run);
+                k += run - 1;
+                continue;
+              }
+              if (ch === '\\' && k + 1 < inner.length && backtickLen === 0) {
+                const nextCh = inner[k + 1];
+                if (nextCh === '|' || nextCh === '\\') {
+                  buf += nextCh;
+                  k++;
+                  continue;
+                }
+              }
+              if (ch === '|' && backtickLen === 0) {
+                cells.push(buf.trim());
+                buf = '';
+                continue;
+              }
+              buf += ch;
+            }
+            cells.push(buf.trim());
+            return cells;
+          };
+          const cellHtml = c => parseMarkdownInlineToHtml(c, { allowBrHtml: true });
+          const headers = splitGfmTableRow(trimmed).map(cellHtml);
           i += 2; // skip header + separator
           const rows = [];
           while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
-            const cells = splitRow(lines[i]).map(cellHtml);
+            const cells = splitGfmTableRow(lines[i]).map(cellHtml);
             while (cells.length < headers.length) cells.push('');
             rows.push(cells.slice(0, headers.length));
             i++;
@@ -467,9 +553,37 @@
           continue;
         }
 
-        // 8. Normal paragraph (blank lines are handled at the top of the loop)
-        out.push(`<div class="txt-mediano">${parseMarkdownInlineToHtml(line)}</div>`);
-        i++;
+        // 8. Normal paragraph (join contiguous lines only when an inline delimiter is left open and closes below)
+        const hasUnclosedInline = text => {
+          const stripped = text.replace(/(`+)[\s\S]*?\1/g, '');
+          const count = re => (stripped.match(re) || []).length;
+          if (count(/\*\*/g) % 2 === 1) return true;
+          if (count(/==/g) % 2 === 1) return true;
+          if (count(/~~/g) % 2 === 1) return true;
+          if (count(/<u>/gi) > count(/<\/u>/gi)) return true;
+          if (count(/<small>/gi) > count(/<\/small>/gi)) return true;
+          return false;
+        };
+        const isBlockStart = raw => {
+          const t = raw.trim();
+          return !t || /^(?:`{3,}|~{3,}|\$\$|#{1,6}\s|<!-- simple-pad |(>?\s*[-+*]|\d+\.)\s)/.test(t) ||
+            (t.startsWith('|') && t.endsWith('|'));
+        };
+        let para = line;
+        let j = i + 1;
+        while (hasUnclosedInline(para) && j < lines.length && !isBlockStart(lines[j])) {
+          para += '\n' + lines[j];
+          j++;
+        }
+        if (hasUnclosedInline(para)) {
+          out.push(`<div class="txt-mediano">${parseMarkdownInlineToHtml(line)}</div>`);
+          i++;
+        } else {
+          const paraSmall = para.trim().match(/^<small>([\s\S]*)<\/small>$/i);
+          if (paraSmall) out.push(`<div class="txt-chico">${parseMarkdownInlineToHtml(paraSmall[1])}</div>`);
+          else out.push(`<div class="txt-mediano">${parseMarkdownInlineToHtml(para)}</div>`);
+          i = j;
+        }
       }
 
       return out.length > 0 ? out.join('') : '<div class="txt-mediano"><br></div>';
@@ -503,12 +617,12 @@
       containerTmpl.innerHTML = htmlStr || '';
       const container = containerTmpl.content;
 
-      function serializeInline(node) {
+      function serializeInline(node, inTableCell = false) {
         if (node.nodeType === 3) return node.nodeValue || '';
         if (node.nodeType !== 1) return '';
         const tag = node.tagName.toLowerCase();
         if (tag === 'br') return '\n';
-        const inner = Array.from(node.childNodes).map(serializeInline).join('');
+        const inner = Array.from(node.childNodes).map(child => serializeInline(child, inTableCell)).join('');
         if (tag === 'strong' || tag === 'b') return inner.trim() ? `**${inner}**` : inner;
         if (tag === 'em' || tag === 'i') return inner.trim() ? `*${inner}*` : inner;
         if (tag === 's' || tag === 'strike' || tag === 'del') return inner.trim() ? `~~${inner}~~` : inner;
@@ -524,6 +638,9 @@
         }
         if (tag === 'code') {
           const literal = node.textContent || '';
+          if (inTableCell && (literal.includes('\n') || /<br\s*\/?>/i.test(literal))) {
+            return '<code>' + escapeHtml(literal).replace(/\n/g, '&#10;').replace(/\|/g, '&#124;') + '</code>';
+          }
           const ticks = String.fromCharCode(96);
           const runs = literal.match(/`+/g) || [];
           const fence = ticks.repeat(runs.reduce((max, item) => Math.max(max, item.length + 1), 1));
@@ -543,8 +660,9 @@
         for (const block of tmpl.content.querySelectorAll('div, p, li')) {
           if (block.previousSibling) block.before(document.createElement('br'));
         }
-        return Array.from(tmpl.content.childNodes).map(serializeInline).join('').replace(/\u00a0/g, ' ').trim()
+        const serialized = Array.from(tmpl.content.childNodes).map(child => serializeInline(child, true)).join('').replace(/\u00a0/g, ' ').trim()
           .split(/\s*\n\s*/).join('<br>').replace(/[ \t]+/g, ' ').replace(/\|/g, '\\|');
+        return serialized.replace(/\\+$/, bs => bs.length % 2 === 1 ? bs + '\\' : bs);
       }
 
       const EMPTY_LINE = '\u0000empty';
@@ -786,9 +904,12 @@
       sheet.className = 'exported-note';
       sheet.innerHTML = getActiveEditor().innerHTML;
       for (const widget of sheet.querySelectorAll('.code-widget')) {
+        const st = parseCodeWidgetState(widget);
         const pre = document.createElement('pre');
         const code = document.createElement('code');
-        code.textContent = parseCodeWidgetState(widget).code;
+        code.innerHTML = typeof highlightCodeByLanguage === 'function'
+          ? highlightCodeByLanguage(st.code, st.lang).replace(/\n$/, '')
+          : escapeHtml(st.code);
         pre.append(code);
         widget.replaceWith(pre);
       }
@@ -865,15 +986,16 @@
       if (!tab) return;
       const editor = getActiveEditor();
       const liveHtml = editor ? editor.innerHTML : (tab.html || '');
-      const hasRich = /<(b|strong|i|em|u|s|strike|mark|ul|ol|li|table)\b|class="[^"]*(txt-grande|txt-chico|hl-yellow|table-widget|code-widget|math-widget|diagram-widget)/i.test(liveHtml);
+      const hasRich = /<(b|strong|i|em|u|s|strike|mark|code|a|ul|ol|li|table)\b|background-color\s*:|class="[^"]*(txt-grande|txt-chico|inline-grande|inline-chico|hl-yellow|tab-mention-chip|table-widget|code-widget|math-widget|diagram-widget)/i.test(liveHtml);
       let ext = 'md';
+      const htmlTitleMatch = (tab.title || '').match(/\.(html?)$/i);
       if (tab.filePath) {
         const m = tab.filePath.match(/\.(md|txt|html?|json)$/i);
         if (m) ext = m[1].toLowerCase();
       } else if (/\.json$/i.test(tab.title || '')) {
         ext = 'json';
-      } else if (/\.html?$/i.test(tab.title || '')) {
-        ext = 'html';
+      } else if (htmlTitleMatch) {
+        ext = htmlTitleMatch[1].toLowerCase();
       } else if (/\.txt$/i.test(tab.title || '') && !hasRich) {
         ext = 'txt';
       }

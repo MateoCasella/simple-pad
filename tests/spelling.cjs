@@ -531,6 +531,46 @@ module.exports = async ({ run, reload, key }) => {
     enIgnoredTitle: 'Ignored in this note'
   });
 
+  // Regresiones Severidad Media (BUG-58 y BUG-69)
+  const spellMedia = await run(() => {
+    applyLanguage('es');
+    setSpellingMode('correct');
+    createNewTab();
+    const ed = getActiveEditor();
+    const runWord = (prefix, word) => {
+      ed.innerHTML = '<div><br></div>';
+      ed.focus();
+      getSelection().collapse(ed.firstElementChild, 0);
+      if (prefix) document.execCommand('insertText', false, prefix);
+      document.execCommand('insertText', false, word);
+      document.execCommand('insertText', false, ' ');
+      return getPlainTextFromEditor().trimEnd();
+    };
+    const bug69Ok = runWord('El ', 'rio') === 'El rio' &&
+      runWord('El ', 'ingles') === 'El ingles' &&
+      runWord('El ', 'titulo') === 'El titulo' &&
+      runWord('¿Te gusta ', 'esta') === '¿Te gusta esta' &&
+      runWord('if (condicion) ', 'tambien') === 'if (condicion) tambien' &&
+      runWord('usa `x para codigo y ', 'tambien') === 'usa `x para codigo y también';
+
+    // BUG-58: non-editing diagram shape skipped by spelling; syncSpellEditedHostState persists with null activeShapeContext
+    createNewTab();
+    insertDiagramInSheet();
+    const diag = getActiveEditor().querySelector('.diagram-widget');
+    const sh = diag.querySelector('.diagram-shape');
+    const shId = sh.dataset.shapeId;
+    const shText = sh.querySelector('.diagram-shape-text');
+    const skippedNonEdit = !isSpellingProseNode(shText.firstChild || shText, getActiveEditor());
+    enterShapeTextEditing(diag.dataset.diagramId, shId);
+    appState.activeShapeContext = null;
+    shText.innerHTML = '<div>gracias</div>';
+    syncSpellEditedHostState(shText.firstChild.firstChild);
+    const synced = parseDiagramState(diag).shapes.find(s => s.id === shId).html.includes('gracias');
+    setSpellingMode('off');
+    return { bug69Ok, bug58Ok: skippedNonEdit && synced };
+  });
+  assert.deepEqual(spellMedia, { bug69Ok: true, bug58Ok: true }, 'Regresiones Severidad Media en spelling');
+
   // Exercise the callbacks passed into Electron's native context menu.
   const actions = [];
   const sender = {isDestroyed:()=>false,send:(...args)=>actions.push(args)};
@@ -538,17 +578,36 @@ module.exports = async ({ run, reload, key }) => {
   assert.deepEqual(native.slice(0,3).map(i=>i.label), ['the','Add to my dictionary','Ignore in this note']);
   native[0].click(); native[1].click(); native[2].click();
   assert.deepEqual(actions.map(([,payload])=>[payload.action,payload.word]),[['replace','teh'],['add','teh'],['ignore','teh']]);
+  // BUG-78: null guards & native dictionarySuggestions fallback
+  assert.deepEqual(spellingMenuItems(null, { misspelledWord: 'x', dictionarySuggestions: ['y'] }, null), []);
+  let nativeReplaced = null;
+  const fallbackSender = { isDestroyed: () => false, replaceMisspelling: v => { nativeReplaced = v; } };
+  const fallbackMenu = spellingMenuItems(fallbackSender, { misspelledWord: 'tset', dictionarySuggestions: ['test'] }, { word: '' });
+  assert.equal(fallbackMenu[0].label, 'test');
+  fallbackMenu[0].click();
+  assert.equal(nativeReplaced, 'test');
   const dictionary = new Set();
   let spellCheckerEnabled = null;
-  const session = {availableSpellCheckerLanguages: ['es','en-US'],setSpellCheckerLanguages(){},setSpellCheckerEnabled(val){ spellCheckerEnabled = val; },
+  let langsSet = null;
+  const session = {availableSpellCheckerLanguages: ['es','en-US'],
+    getSpellCheckerLanguages(){ return ['fr']; },
+    setSpellCheckerLanguages(v){ langsSet = v; },
+    setSpellCheckerEnabled(val){ spellCheckerEnabled = val; },
     addWordToSpellCheckerDictionary: w => dictionary.add(w),removeWordFromSpellCheckerDictionary: w=>dictionary.delete(w)};
   configureSpelling(session,{language:'es',mode:'suggest',underlines:true,words:['miverdu']});
   assert.ok(dictionary.has('miverdu'));
   assert.equal(spellCheckerEnabled, true);
+  // BUG-77: preserve secondary spellchecker languages
+  if (process.platform !== 'darwin') assert.ok(Array.isArray(langsSet) && langsSet.includes('fr'));
   configureSpelling(session,{language:'es',mode:'correct',underlines:false,words:['miverdu']});
   assert.equal(spellCheckerEnabled, false);
   configureSpelling(session,{language:'es',mode:'off',words:[]});
   assert.equal(dictionary.size,0);
+  // BUG-77: cap MAX_SPELL_WORDS at 1000
+  const manyWords = Array.from({ length: 1200 }, (_, i) => 'palabra' + 'abcdefghijklmnopqrstuvwxyz'[i % 26] + 'abcdefghijklmnopqrstuvwxyz'[Math.floor(i / 26) % 26] + 'abcdefghijklmnopqrstuvwxyz'[Math.floor(i / 676) % 26]);
+  configureSpelling(session,{language:'es',mode:'suggest',underlines:true,words:manyWords});
+  assert.ok(dictionary.size <= 1000);
+  configureSpelling(session,{language:'es',mode:'off',words:[]});
 
   // Use the shipped preload, a real MenuItem, and a separate, empty desktop session.
   const { BrowserWindow, Menu } = require('electron');

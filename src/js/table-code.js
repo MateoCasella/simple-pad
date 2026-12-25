@@ -455,36 +455,266 @@
     };
     const keywordSets = Object.fromEntries(Object.entries(codeKeywords).map(([lang, words]) => [lang, new Set(words.split(' '))]));
 
+    const JS_EXPR_PREV_KW = new Set(['return', 'typeof', 'void', 'delete', 'throw', 'case', 'in', 'of', 'new', 'yield', 'await', 'else']);
+
+    function highlightJsCode(code) {
+      const len = code.length;
+      let i = 0;
+      let html = '';
+      let prevSigChar = '';
+      let prevWord = '';
+      let prevWasDot = false;
+
+      const wrap = (cls, text) => `<span class="tok-${cls}">${escapeHtml(text)}</span>`;
+      const canStartRegex = () => {
+        if (!prevSigChar) return true;
+        if ('([{:;,!?&|^~+-*%<>='.includes(prevSigChar)) return true;
+        if (JS_EXPR_PREV_KW.has(prevWord)) return true;
+        return false;
+      };
+
+      const scanTemplate = () => {
+        let out = '';
+        let chunkStart = i;
+        i++; // skip opening `
+        while (i < len) {
+          const ch = code[i];
+          if (ch === '\\' && i + 1 < len) {
+            i += 2;
+            continue;
+          }
+          if (ch === '`') {
+            i++;
+            out += wrap('str', code.slice(chunkStart, i));
+            prevSigChar = '`';
+            prevWord = '';
+            prevWasDot = false;
+            return out;
+          }
+          if (ch === '$' && code[i + 1] === '{') {
+            out += wrap('str', code.slice(chunkStart, i + 2));
+            i += 2;
+            let depth = 1;
+            const exprStart = i;
+            let inStr = '';
+            while (i < len && depth > 0) {
+              const c = code[i];
+              if (inStr) {
+                if (c === '\\' && i + 1 < len) { i += 2; continue; }
+                if (c === inStr) inStr = '';
+                i++;
+                continue;
+              }
+              if (c === '/' && code[i + 1] === '/') {
+                while (i < len && code[i] !== '\n') i++;
+                continue;
+              }
+              if (c === '/' && code[i + 1] === '*') {
+                i += 2;
+                while (i + 1 < len && !(code[i] === '*' && code[i + 1] === '/')) i++;
+                i = Math.min(len, i + 2);
+                continue;
+              }
+              if (c === '"' || c === "'") { inStr = c; i++; continue; }
+              if (c === '`') { i++; let tDepth = 1; while (i < len && tDepth > 0) { if (code[i] === '\\' && i + 1 < len) { i += 2; continue; } if (code[i] === '`') tDepth--; i++; } continue; }
+              if (c === '{') depth++;
+              else if (c === '}') {
+                depth--;
+                if (depth === 0) break;
+              }
+              i++;
+            }
+            const expr = code.slice(exprStart, i);
+            out += highlightJsCode(expr);
+            if (i < len && code[i] === '}') {
+              out += wrap('str', '}');
+              i++;
+            }
+            chunkStart = i;
+            continue;
+          }
+          i++;
+        }
+        out += wrap('str', code.slice(chunkStart));
+        prevSigChar = '`';
+        prevWord = '';
+        prevWasDot = false;
+        return out;
+      };
+
+      while (i < len) {
+        const ch = code[i];
+        const next = code[i + 1];
+
+        if (ch === '/' && next === '/') {
+          let end = code.indexOf('\n', i + 2);
+          if (end === -1) end = len;
+          html += wrap('com', code.slice(i, end));
+          i = end;
+          continue;
+        }
+        if (ch === '/' && next === '*') {
+          let end = code.indexOf('*/', i + 2);
+          end = end === -1 ? len : end + 2;
+          html += wrap('com', code.slice(i, end));
+          i = end;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          let j = i + 1;
+          while (j < len) {
+            if (code[j] === '\\' && j + 1 < len) { j += 2; continue; }
+            if (code[j] === ch) { j++; break; }
+            if (code[j] === '\n') break;
+            j++;
+          }
+          html += wrap('str', code.slice(i, j));
+          i = j;
+          prevSigChar = ch;
+          prevWord = '';
+          prevWasDot = false;
+          continue;
+        }
+        if (ch === '`') {
+          html += scanTemplate();
+          continue;
+        }
+        if (ch === '/' && next !== '/' && next !== '*' && canStartRegex()) {
+          let j = i + 1;
+          let inClass = false;
+          let closed = false;
+          while (j < len && code[j] !== '\n') {
+            const c = code[j];
+            if (c === '\\' && j + 1 < len && code[j + 1] !== '\n') { j += 2; continue; }
+            if (c === '[') inClass = true;
+            else if (c === ']') inClass = false;
+            else if (c === '/' && !inClass) { closed = true; j++; break; }
+            j++;
+          }
+          if (closed) {
+            while (j < len && /[dgimsuvy]/.test(code[j])) j++;
+            html += wrap('str', code.slice(i, j));
+            i = j;
+            prevSigChar = '/';
+            prevWord = '';
+            prevWasDot = false;
+            continue;
+          }
+        }
+        if (ch >= '0' && ch <= '9') {
+          const rest = code.slice(i);
+          const nm = rest.match(/^(?:0[xXbBoO][\da-fA-F_]+n?|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?n?)\b/);
+          if (nm) {
+            html += wrap('num', nm[0]);
+            i += nm[0].length;
+            prevSigChar = '0';
+            prevWord = '';
+            prevWasDot = false;
+            continue;
+          }
+        }
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch === '_' || ch === '$') {
+          let j = i + 1;
+          while (j < len && /[\w$]/.test(code[j])) j++;
+          const word = code.slice(i, j);
+          if (!prevWasDot && keywordSets.javascript.has(word)) {
+            html += wrap('kw', word);
+          } else if (/^\s*\(/.test(code.slice(j, j + 16))) {
+            html += wrap('fn', word);
+          } else {
+            html += escapeHtml(word);
+          }
+          prevWord = word;
+          prevSigChar = word[word.length - 1];
+          prevWasDot = false;
+          i = j;
+          continue;
+        }
+        html += escapeHtml(ch);
+        if (!/\s/.test(ch)) {
+          prevWasDot = ch === '.';
+          prevSigChar = ch;
+          prevWord = '';
+        }
+        i++;
+      }
+      return html;
+    }
+
+    function highlightHtmlCode(code) {
+      const tagRe = /<!--[\s\S]*?(?:-->|$)|<\/?[A-Za-z][\w:-]*(?:\s+(?:[^<>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g;
+      let html = '', end = 0;
+      for (const m of code.matchAll(tagRe)) {
+        html += escapeHtml(code.slice(end, m.index));
+        const tok = m[0];
+        if (tok.startsWith('<!--')) {
+          html += `<span class="tok-com">${escapeHtml(tok)}</span>`;
+        } else {
+          const head = tok.match(/^<\/?[A-Za-z][\w:-]*/);
+          let out = head ? `<span class="tok-kw">${escapeHtml(head[0])}</span>` : '';
+          let rest = head ? tok.slice(head[0].length) : tok;
+          const attrRe = /("[^"]*"|'[^']*')|([\w:-]+(?=\s*=))/g;
+          let rEnd = 0;
+          for (const am of rest.matchAll(attrRe)) {
+            out += escapeHtml(rest.slice(rEnd, am.index));
+            if (am[1]) out += `<span class="tok-str">${escapeHtml(am[1])}</span>`;
+            else out += `<span class="tok-type">${escapeHtml(am[2])}</span>`;
+            rEnd = am.index + am[0].length;
+          }
+          out += escapeHtml(rest.slice(rEnd));
+          html += out;
+        }
+        end = m.index + tok.length;
+      }
+      return html + escapeHtml(code.slice(end));
+    }
+
     function highlightCodeByLanguage(code, lang) {
       if (!code) return '';
-      // Match original text once. Formatting markup is never fed back into the lexer.
+      if (lang === 'html') return highlightHtmlCode(code) + '\n';
+      if (lang === 'javascript' || !Object.hasOwn(codeKeywords, lang)) return highlightJsCode(code) + '\n';
+
+      // Match original text once per language with linear regexes; markup is never re-fed into the lexer.
       const patterns = [];
       const add = (name, pattern) => patterns.push('(?<' + name + '>' + pattern.source + ')');
-      if (lang === 'python') add('comment', /#[^\n]*/);
-      else if (lang === 'sql') add('comment', /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
-      else if (lang === 'html') add('comment', /<!--[\s\S]*?(?:-->|$)|\/\*[\s\S]*?(?:\*\/|$)/);
-      else if (lang !== 'json') add('comment', /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
-      add('string', /"(?:\\[\s\S]|[^"\\])*"?|'(?:\\[\s\S]|[^'\\])*'?|`(?:\\[\s\S]|[^`\\])*`?/);
-      if (lang === 'html') {
-        add('tag', /<\/?[\w-]+/);
-        add('attribute', /[\w-]+(?=\s*[=:])/);
+      if (lang === 'python') {
+        add('comment', /#[^\n]*/);
+        add('string', /[rRfFbBuU]{0,2}(?:'''[\s\S]*?(?:'''|$)|"""[\s\S]*?(?:"""|$)|"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?)/);
+        add('number', /0[xXoObB][\da-fA-F_]+\b|\b\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?[\d_]+)?\b/);
+        add('word', /[a-zA-Z_]\w*/);
+      } else if (lang === 'sql') {
+        add('comment', /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
+        add('string', /'(?:''|\\[\s\S]|[^'\\])*'?|"(?:""|[^"])*"?/);
+        add('number', /\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/);
+        add('word', /[a-zA-Z_]\w*/);
+      } else if (lang === 'json') {
+        add('string', /"(?:\\[\s\S]|[^"\\])*"?/);
+        add('number', /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\b/);
+        add('word', /[a-zA-Z_]\w*/);
+      } else if (lang === 'c') {
+        add('comment', /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/);
+        add('string', /"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?/);
+        add('directive', /^[ \t]*#\s*\w+/m);
+        add('number', /0[xX][\da-fA-F]+[uUlL]*\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[fFlLuU]*\b/);
+        add('word', /[a-zA-Z_]\w*/);
       }
-      if (lang === 'c') add('directive', /#\s*\w+/);
-      add('number', /\b\d+(?:\.\d+)?\b/);
-      add('word', /[a-zA-Z_$][\w$]*/);
 
-      const lexer = new RegExp(patterns.join('|'), 'g');
-      const classes = { comment: 'com', string: 'str', tag: 'kw', attribute: 'type', directive: 'type', number: 'num' };
+      const lexer = new RegExp(patterns.join('|'), 'gm');
+      const classes = { comment: 'com', string: 'str', directive: 'type', number: 'num' };
       let html = '', end = 0;
       for (const match of code.matchAll(lexer)) {
         const token = match[0];
         html += escapeHtml(code.slice(end, match.index));
-        end = match.index + token.length;
+        const idx = match.index;
+        end = idx + token.length;
         const kind = Object.keys(match.groups).find(key => match.groups[key] !== undefined);
         let style = classes[kind];
         if (kind === 'word') {
-          if (keywordSets[lang]?.has(lang === 'sql' ? token.toUpperCase() : token)) style = 'kw';
-          else if (['javascript', 'python', 'c'].includes(lang) && /^\s*\(/.test(code.slice(end))) style = 'fn';
+          const prevChar = idx > 0 ? code[idx - 1] : '';
+          const prevTwo = idx > 1 ? code.slice(idx - 2, idx) : '';
+          const afterMember = prevChar === '.' || (lang === 'c' && prevTwo === '->');
+          if (!afterMember && keywordSets[lang]?.has(lang === 'sql' ? token.toUpperCase() : token)) style = 'kw';
+          else if (['python', 'c'].includes(lang) && /^\s*\(/.test(code.slice(end, end + 16))) style = 'fn';
         }
         const escaped = escapeHtml(token);
         html += style ? '<span class="tok-' + style + '">' + escaped + '</span>' : escaped;
@@ -524,7 +754,8 @@
       widget.setAttribute('contenteditable', 'false');
       const st = parseCodeWidgetState(widget);
 
-      const langMenuId = `codeLangMenu-${codeId}`;
+      const panePfx = widget.closest('#splitSheetEditor') ? 's-' : 'l-';
+      const langMenuId = `codeLangMenu-${panePfx}${codeId}`;
       const optionsHtml = Object.keys(LANGUAGE_LABELS).map(k => {
         const isSel = st.lang === k;
         return `<button type="button" onclick="event.stopPropagation(); changeCodeWidgetLang('${codeId}', '${k}'); closeAllWidgetDropdowns();" class="w-full px-2.5 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-zinc-800 flex items-center justify-between gap-2 text-slate-700 dark:text-zinc-200 text-[11px] ${isSel ? 'font-semibold bg-slate-50 dark:bg-zinc-800/60' : ''}">

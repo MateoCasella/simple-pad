@@ -43,6 +43,7 @@ const noteVersions = (() => {
           db.onversionchange = () => { db.close(); opening = null; };
           resolve(db);
         };
+        request.onblocked = () => { opening = null; reject(new Error('IndexedDB blocked')); };
         request.onerror = () => { opening = null; reject(request.error); };
       });
     }
@@ -140,7 +141,7 @@ const noteVersions = (() => {
       const grouped = recent && reason === 'auto' && last.reason === 'auto' &&
         last.writer === writer && now >= last.started && now - last.started < limits.interval;
       const row = { noteId: note.id, title: note.title, date: now, started: grouped ? last.started : now,
-        bytes, reason, writer };
+        bytes, reason, writer, ...(Array.isArray(note.ignoredWords) && note.ignoredWords.length ? { ignoredWords: [...note.ignoredWords] } : {}) };
       if (grouped) row.id = last.id;
       const id = await requestValue(meta.put(row));
       row.id = id;
@@ -154,7 +155,12 @@ const noteVersions = (() => {
 
   function capture(note, reason) {
     // Take a copy now: during an async transaction the editor can switch panes or notes.
-    const snapshot = { id: keyOf(note), title: note.title, html: note.html };
+    const snapshot = {
+      id: keyOf(note),
+      title: note.title,
+      html: note.html,
+      ...(Array.isArray(note.ignoredWords) && note.ignoredWords.length ? { ignoredWords: [...note.ignoredWords] } : {})
+    };
     const job = write(snapshot, reason).then(id => {
       failures.delete(snapshot.id);
       return id;
@@ -259,6 +265,24 @@ const noteVersions = (() => {
     }
   }
 
+  async function syncActiveTab() {
+    const dialog = element('noteVersionsDialog');
+    if (!dialog || !dialog.open) return;
+    const tab = getActiveTab();
+    if (!tab) return;
+    const nextKey = keyOf(tab);
+    if (currentNoteId === tab.id && currentKey === nextKey) return;
+    currentNoteId = tab.id;
+    currentKey = nextKey;
+    selectedVersion = null;
+    element('versionNoteName').textContent = tab.title;
+    element('versionChoices').replaceChildren();
+    element('versionRestore').disabled = true;
+    element('versionPreview').textContent = '';
+    element('versionMessage').textContent = strings('Cargando…', 'Loading…');
+    await refresh();
+  }
+
   async function open() {
     const tab = getActiveTab();
     if (!tab) return;
@@ -297,8 +321,18 @@ const noteVersions = (() => {
     const item = selectedVersion;
     if (!item || item.noteId !== currentKey) return;
     const suffix = strings(' (copia)', ' (copy)');
-    const title = item.title.replace(/(\.[^.]+)?$/, match => suffix + match);
-    const tab = { id: 'tab-' + crypto.randomUUID(), title, filePath: null, html: bodyOf(restoreNoteMarkup(item.html), true) };
+    const title = item.title.replace(/(?<=.)(\.[a-z][a-z0-9]{0,9})?$/i, match => suffix + match);
+    const sourceNote = appState.tabs.find(n => keyOf(n) === currentKey) || appState.trash.find(n => keyOf(n) === currentKey);
+    const ignored = Array.isArray(item.ignoredWords) && item.ignoredWords.length
+      ? [...item.ignoredWords]
+      : (Array.isArray(sourceNote?.ignoredWords) && sourceNote.ignoredWords.length ? [...sourceNote.ignoredWords] : null);
+    const tab = {
+      id: 'tab-' + crypto.randomUUID(),
+      title,
+      filePath: null,
+      html: bodyOf(restoreNoteMarkup(item.html), true),
+      ...(ignored ? { ignoredWords: ignored } : {})
+    };
     appState.tabs.push(tab);
     element('noteVersionsDialog').close();
     switchTab(tab.id);
@@ -313,7 +347,7 @@ const noteVersions = (() => {
     view++;
   });
   dialog.addEventListener('keydown', event => event.stopPropagation());
-  return { limits, keyOf, separateImportedSession, seed, changed, list, open, save, preview, restore,
+  return { limits, keyOf, separateImportedSession, seed, changed, list, open, save, preview, restore, syncActiveTab,
     captureManual: note => capture(note, 'manual') };
 })();
 
