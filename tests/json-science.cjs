@@ -294,4 +294,40 @@ module.exports = async function testJsonAndScience({ run, reload, key }) {
   assert.deepEqual(mediaScience, {
     bug47Ok: true, bug48Ok: true, bug49Ok: true, bug50Ok: true, bug51Ok: true, bug52Ok: true
   }, 'Regresiones Severidad Media en json-science');
+
+  // Regresión Severidad Baja (BUG-81): múltiples BOM UTF-8 iniciales en módulos JSON
+  const bug81 = await run(() => {
+    const raw = '\uFEFF\uFEFF{"a":1}';
+    const formatted = formatJsonText(raw);
+    const fmtOk = formatted === '{\n  "a": 1\n}';
+
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div><br></div>';
+    const r = document.createRange();
+    r.setStart(ed.firstElementChild, 0);
+    r.collapse(true);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    let prevented = false;
+    const handled = jsonPasteOnSheet({
+      target: ed.firstElementChild,
+      clipboardData: { getData: t => t === 'text/plain' ? raw : '' },
+      preventDefault: () => { prevented = true; }
+    });
+    const w = ed.querySelector('.code-widget');
+    const pasteCode = w ? parseCodeWidgetState(w).code : '';
+    const pasteOk = handled === true && prevented && pasteCode === '{\n  "a": 1\n}' && !pasteCode.includes('\uFEFF');
+
+    // Caret offset mapping: index 6 in '\uFEFF\uFEFF{"a":1}' is right after '"a"' (offset 4 in '{"a":1}' -> '{\n  "a"' -> index 7 in formatted)
+    const offset = jsonFormattedOffset(raw, formatted, 6);
+    const offsetOk = offset === formatted.indexOf('"a"') + 3;
+
+    // Nested double-BOM in explorer indexing
+    const indexed = indexJsonDocument('\uFEFF\uFEFF{"inner":"\\uFEFF\\uFEFF[1,2]"}');
+    const explorerOk = indexed.root?.children?.length === 1 && indexed.root.children[0].children?.length === 2;
+
+    return { fmtOk, pasteOk, offsetOk, explorerOk };
+  });
+  assert.deepEqual(bug81, { fmtOk: true, pasteOk: true, offsetOk: true, explorerOk: true }, 'BUG-81 doble BOM UTF-8');
 };

@@ -2,7 +2,7 @@
 const JSON_TOKEN_PATTERN = /"(?:\\[\s\S]|[^"\\])*"|[{}\[\],:]|[^\x20\t\r\n{}\[\],:"]+/g;
 
 function jsonTokens(text) {
-  const source = text.replace(/^\uFEFF/, '');
+  const source = text.replace(/^\uFEFF+/, '');
   JSON.parse(source);
   return source.match(JSON_TOKEN_PATTERN);
 }
@@ -127,7 +127,7 @@ function applyJsonToInput(textarea, formatted, caret) {
 }
 
 function jsonFormattedOffset(source, formatted, offset) {
-  if (source.startsWith('\uFEFF')) {
+  while (source.startsWith('\uFEFF')) {
     source = source.slice(1);
     offset = Math.max(0, offset - 1);
   }
