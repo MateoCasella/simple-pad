@@ -4,11 +4,11 @@ function indexJsonDocument(text) {
   const embedded = [];
   let root;
   function read(source, host) {
-    JSON.parse(source.replace(/^\uFEFF/, ''));
+    JSON.parse(source.replace(/^\uFEFF+/, ''));
     const frames = [];
     for (const match of source.matchAll(JSON_TOKEN_PATTERN)) {
       const lexeme = match[0];
-      if (lexeme === ',' || lexeme === ':' || lexeme === '\uFEFF') continue;
+      if (lexeme === ',' || lexeme === ':' || /^\uFEFF+$/.test(lexeme)) continue;
       if (lexeme === '}' || lexeme === ']') {
         const closed = frames.pop().node;
         if (closed !== host) closed.end = match.index + 1;
@@ -55,10 +55,10 @@ function indexJsonDocument(text) {
     }
   }
   // Strip only the optional outer BOM. The regex otherwise treats it as a token.
-  read(text.replace(/^\uFEFF/, ''), null);
+  read(text.replace(/^\uFEFF+/, ''), null);
   for (let i = 0; i < embedded.length; i++) {
     const child = embedded[i];
-    try { read(child.source.replace(/^\uFEFF/, ''), child.host); }
+    try { read(child.source.replace(/^\uFEFF+/, ''), child.host); }
     catch { /* A string resembling JSON is still a valid scalar. */ }
   }
   return { root, nodes };

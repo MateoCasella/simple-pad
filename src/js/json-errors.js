@@ -1,7 +1,8 @@
 // JSON.parse decides validity. On failure, locate the first offending character
 // independently of engine-specific SyntaxError messages (some omit the offset).
 function locateJsonError(source) {
-  let pos = source.startsWith('\uFEFF') ? 1 : 0;
+  let pos = 0;
+  while (source[pos] === '\uFEFF') pos++;
   const frames = [{ end: '', next: 'value' }];
   function fail(es, en) { return { offset: pos, message: jsonUi(es, en) }; }
   function scanString() {
@@ -116,7 +117,7 @@ function showJsonError(error, target = null, source = null) {
     showToast(jsonUi('No se pudo procesar el JSON. ', 'Could not process JSON. ') + error.message);
     return;
   }
-  const prefix = source.slice(0, issue.offset).replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
+  const prefix = source.slice(0, issue.offset).replace(/^\uFEFF+/, '').split(/\r\n|\r|\n/);
   const line = prefix.length;
   const column = Array.from(prefix.at(-1)).length + 1;
   const codePoint = source.codePointAt(issue.offset);

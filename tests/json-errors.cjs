@@ -14,6 +14,7 @@ module.exports = async function testJsonErrorLocations({run}) {
     ['"unfinished', '', 1, 12],
     ['{"x":1}\nfalse', 'f', 2, 1],
     ['\uFEFF[false,]', ']', 1, 8],
+    ['\uFEFF\uFEFF[false,]', ']', 1, 8],
     ['', '', 1, 1]
   ];
   for (const lang of ['es', 'en']) {
