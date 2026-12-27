@@ -732,6 +732,80 @@ module.exports = async function testInterface({ run, reload, key, external }) {
     enRestored: ['Maximize', 'Maximize', 'false']
   });
 
+  // UX/UI & Motion — Fase 1: tokens, directional transform-origin, placement & instant close safety
+  const fase1Motion = await run(() => {
+    const motionLink = Boolean(document.querySelector('link[href="src/styles/motion.css"]'));
+    const rootStyle = getComputedStyle(document.documentElement);
+    const tokenNames = ['--sp-ease-out', '--sp-ease-in-out', '--sp-spring-snappy', '--sp-dur-micro', '--sp-dur-fast', '--sp-dur-normal', '--sp-dur-panel'];
+    const tokensOk = tokenNames.every(name => Boolean(rootStyle.getPropertyValue(name).trim()));
+
+    const archivo = document.getElementById('menuArchivo');
+    const textFmt = document.getElementById('menuTextFormats');
+    toggleMenu('menuArchivo');
+    const leftOrigin = getComputedStyle(archivo).transformOrigin;
+    toggleMenu('menuTextFormats');
+    const rightOriginX = parseFloat(getComputedStyle(textFmt).transformOrigin.split(' ')[0]);
+    closeAllMenus();
+    const originsOk = leftOrigin === '0px 0px' && rightOriginX > 100;
+
+    createNewTab();
+    const ed = getActiveEditor();
+    ed.innerHTML = '<div>/</div>';
+    const rTop = document.createRange();
+    rTop.setStart(ed.firstElementChild.firstChild, 1);
+    rTop.collapse(true);
+    renderCommandPalettePopup(rTop);
+    const pop = document.getElementById('commandPalettePopup');
+    const belowPlacement = pop.dataset.placement;
+
+    const bottom = document.createElement('div');
+    bottom.style.cssText = 'position:fixed;bottom:4px;right:4px;width:4px;height:18px;';
+    bottom.innerHTML = '<br>';
+    ed.appendChild(bottom);
+    const rBot = document.createRange();
+    rBot.setStart(bottom, 0);
+    rBot.collapse(true);
+    renderCommandPalettePopup(rBot);
+    const abovePlacement = pop.dataset.placement;
+    const aboveOrigin = getComputedStyle(pop).transformOrigin;
+    closeCommandPalette();
+    bottom.remove();
+
+    const aboutDlg = document.getElementById('aboutDialog');
+    aboutDlg.showModal();
+    aboutDlg.close();
+    const aboutClosedSafe = !aboutDlg.open && getComputedStyle(aboutDlg).pointerEvents === 'none';
+
+    openShortcutsGuideModal();
+    closeShortcutsGuideModal();
+    const shortcutsInstantHide = getComputedStyle(document.getElementById('shortcutsGuideModal')).display === 'none';
+
+    const spellMenuClosedSafe = getComputedStyle(document.getElementById('browserSpellingMenu')).pointerEvents === 'none';
+    const menuRadiusOk = getComputedStyle(textFmt).borderRadius === '4px';
+
+    return {
+      motionLink,
+      tokensOk,
+      originsOk,
+      placementOk: belowPlacement === 'below' && abovePlacement === 'above' && aboveOrigin.startsWith('0px '),
+      aboutClosedSafe,
+      shortcutsInstantHide,
+      spellMenuClosedSafe,
+      menuRadiusOk
+    };
+  });
+  assert.deepEqual(fase1Motion, {
+    motionLink: true,
+    tokensOk: true,
+    originsOk: true,
+    placementOk: true,
+    aboutClosedSafe: true,
+    shortcutsInstantHide: true,
+    spellMenuClosedSafe: true,
+    menuRadiusOk: true
+  }, 'Fase 1 motion tokens, origins, placement and close safety');
+  assert.deepEqual(external, [], 'Sin recursos externos tras cargar motion.css');
+
   if (typeof require === 'function') {
     const fs = require('node:fs');
     const os = require('node:os');
