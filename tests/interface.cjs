@@ -806,6 +806,174 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   }, 'Fase 1 motion tokens, origins, placement and close safety');
   assert.deepEqual(external, [], 'Sin recursos externos tras cargar motion.css');
 
+  // UX/UI & Motion — Fase 2: WAAPI FLIP tabs/lists, Split View swap, scoped theme transition & reduced-motion
+  const fase2Motion = await run(() => {
+    const prevTabs = appState.tabs;
+    const prevActive = appState.activeTabId;
+    const prevTrash = appState.trash;
+    const prevDict = Array.isArray(appState.personalDictionary) ? [...appState.personalDictionary] : [];
+    const prevDark = appState.darkMode;
+    const prevSplit = appState.splitView;
+    const prevSplitId = appState.splitTabId;
+    const spellingDlg = document.getElementById('spellingSettings');
+    const searchInput = document.getElementById('globalSearchInput');
+    const prevSearchVal = searchInput ? searchInput.value : '';
+    const hasScript = Boolean(document.querySelector('script[src="src/js/motion.js"]'));
+    const hasApi = Boolean(window.spMotion && typeof window.spMotion.captureTabsSnapshot === 'function');
+    if (!hasApi) return { hasScript, hasApi };
+
+    try {
+      window.spMotion.setReducedMotionOverride(false);
+
+      // 1. Active tab sliding indicator + synchronous switchTab + tab close FLIP
+      appState.tabs = [
+        { id: 'fm-1', title: 'uno.md', html: '<div>alpha buscable</div>' },
+        { id: 'fm-2', title: 'dos.md', html: '<div>beta</div>' },
+        { id: 'fm-3', title: 'tres.md', html: '<div>gamma buscable</div>' }
+      ];
+      appState.activeTabId = 'fm-1';
+      appState.trash = [];
+      renderAll();
+
+      const pureTabChildren = document.querySelectorAll('#tabsStrip > div').length === 3;
+      const singleActiveBar = document.querySelectorAll('#tabsStrip .sp-tab-active-bar').length === 1;
+
+      switchTab('fm-3');
+      const activeSync = appState.activeTabId === 'fm-3';
+      const activeBar = document.querySelector('#tabsStrip [data-tab-id="fm-3"] .sp-tab-active-bar');
+      const barAnimCount = activeBar ? activeBar.getAnimations().length : 0;
+
+      closeTabById('fm-2');
+      const closeSync = appState.tabs.length === 2;
+      const shiftedTab = document.querySelector('#tabsStrip [data-tab-id="fm-3"]');
+      const shiftedTabAnims = shiftedTab ? shiftedTab.getAnimations().length : 0;
+
+      // 2. Trash list vertical FLIP on delete
+      appState.trash = [
+        { id: 'tr-1', tabId: 'old-1', title: 'primero.md', html: '<div>1</div>', deletedAt: Date.now() },
+        { id: 'tr-2', tabId: 'old-2', title: 'segundo.md', html: '<div>2</div>', deletedAt: Date.now() }
+      ];
+      openTrashModal();
+      deletePermanentlyFromTrash('tr-1');
+      const remainingRow = document.querySelector('#trashListContainer tr[data-trash-id="tr-2"]');
+      const trashFlipAnims = remainingRow ? remainingRow.getAnimations().length : 0;
+      closeTrashModal();
+
+      // 3. Spelling dictionary FLIP on remove
+      appState.personalDictionary = ['platense', 'mateo'];
+      renderSpellingSettings();
+      if (!spellingDlg.open) spellingDlg.showModal();
+      renderSpellingSettings();
+      const firstDictRemove = document.querySelector('#personalWordList li[data-word="platense"] button');
+      if (firstDictRemove) firstDictRemove.click();
+      const shiftedWord = document.querySelector('#personalWordList li[data-word="mateo"]');
+      const dictFlipAnims = shiftedWord ? shiftedWord.getAnimations().length : 0;
+      if (spellingDlg.open) spellingDlg.close();
+
+      // 4. Global search grouped FLIP reveal
+      openGlobalSearchModal();
+      searchInput.value = 'buscable';
+      runGlobalSearch();
+      const searchGroups = document.querySelectorAll('#globalSearchResults [data-search-tab-id]');
+      const searchGroupsOk = searchGroups.length === 2;
+      const searchAnims = Array.from(searchGroups).filter(g => g.getAnimations().length > 0).length;
+      closeGlobalSearchModal();
+
+      // 5. Split pane open, swap pulse, and immediate 0ms close
+      toggleSplitView(true);
+      const splitPane = document.getElementById('splitPaneContainer');
+      const splitOpened = splitPane.clientWidth > 0;
+      const otherSplitId = appState.tabs.find(t => t.id !== document.getElementById('splitSheetEditor').dataset.tabId)?.id || 'fm-1';
+      selectSplitTab(otherSplitId);
+      const swapAnims = document.getElementById('splitScrollWrapper').getAnimations().length;
+      toggleSplitView(false);
+      const splitInstantHide = getComputedStyle(splitPane).display === 'none';
+
+      // 6. Theme toggle transition class vs direct applyTheme() instant splash RGB
+      toggleTheme();
+      const darkToggledSync = document.documentElement.classList.contains('dark') === !prevDark;
+      const themeClassAdded = document.documentElement.classList.contains('sp-theme-transition');
+      document.documentElement.classList.remove('sp-theme-transition');
+      appState.darkMode = false;
+      applyTheme();
+      showLoadingSplash({ progress: 50 });
+      const directSplashRgbOk = getComputedStyle(document.getElementById('appLoadingSplash')).backgroundColor === 'rgb(244, 244, 245)';
+      dismissLoadingSplash({ immediate: true });
+
+      // 7. Reduced motion strictly skips WAAPI animations and theme class
+      window.spMotion.setReducedMotionOverride(true);
+      switchTab('fm-1');
+      const rmBar = document.querySelector('#tabsStrip [data-tab-id="fm-1"] .sp-tab-active-bar');
+      const rmBarAnims = rmBar ? rmBar.getAnimations().length : -1;
+      toggleTheme();
+      const rmThemeClass = document.documentElement.classList.contains('sp-theme-transition');
+
+      return {
+        hasScript,
+        hasApi,
+        pureTabChildren,
+        singleActiveBar,
+        activeSync,
+        barAnimCount,
+        closeSync,
+        shiftedTabAnimsOk: shiftedTabAnims >= 1,
+        trashFlipAnimsOk: trashFlipAnims >= 1,
+        dictFlipAnimsOk: dictFlipAnims >= 1,
+        searchGroupsOk,
+        searchAnimsOk: searchAnims >= 1,
+        splitOpened,
+        swapAnimsOk: swapAnims >= 1,
+        splitInstantHide,
+        darkToggledSync,
+        themeClassAdded,
+        directSplashRgbOk,
+        rmBarAnims,
+        rmThemeClass
+      };
+    } finally {
+      window.spMotion.setReducedMotionOverride(null);
+      document.documentElement.classList.remove('sp-theme-transition');
+      if (spellingDlg?.open) spellingDlg.close();
+      closeTrashModal();
+      closeGlobalSearchModal();
+      if (searchInput) searchInput.value = prevSearchVal;
+      appState.tabs = prevTabs;
+      appState.activeTabId = prevActive;
+      appState.trash = prevTrash;
+      appState.personalDictionary = prevDict;
+      appState.darkMode = prevDark;
+      appState.splitView = prevSplit;
+      appState.splitTabId = prevSplitId;
+      applyTheme();
+      renderAll();
+      renderSpellingSettings();
+      saveTabsToStorage();
+    }
+  });
+  assert.deepEqual(fase2Motion, {
+    hasScript: true,
+    hasApi: true,
+    pureTabChildren: true,
+    singleActiveBar: true,
+    activeSync: true,
+    barAnimCount: 1,
+    closeSync: true,
+    shiftedTabAnimsOk: true,
+    trashFlipAnimsOk: true,
+    dictFlipAnimsOk: true,
+    searchGroupsOk: true,
+    searchAnimsOk: true,
+    splitOpened: true,
+    swapAnimsOk: true,
+    splitInstantHide: true,
+    darkToggledSync: true,
+    themeClassAdded: true,
+    directSplashRgbOk: true,
+    rmBarAnims: 0,
+    rmThemeClass: false
+  }, 'Fase 2 WAAPI FLIP tabs/lists, split pane, theme transition and reduced-motion');
+  assert.deepEqual(external, [], 'Sin recursos externos tras cargar motion.js');
+
   if (typeof require === 'function') {
     const fs = require('node:fs');
     const os = require('node:os');

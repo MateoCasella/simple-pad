@@ -29,12 +29,21 @@
     function selectSplitTab(tabId) {
       closeCommandPalette();
       closeWordAutocomplete();
+      const splitPane = document.getElementById('splitPaneContainer');
+      const wasOpenSwap = Boolean(
+        splitPane &&
+        !splitPane.classList.contains('hidden') &&
+        document.getElementById('splitSheetEditor')?.dataset.tabId !== tabId
+      );
       appState.splitTabId = tabId;
       selectEditingPane(true);
       appState.savedRange = null;
       appState.activeShapeContext = null;
       appState.activeDiagramId = null;
       renderSplitPane();
+      if (wasOpenSwap && window.spMotion) {
+        window.spMotion.pulsePaneSwap(document.getElementById('splitScrollWrapper'));
+      }
       saveTabsToStorage();
       updateCursorMetrics();
     }
@@ -244,6 +253,9 @@
       const query = document.getElementById('globalSearchInput').value;
       const results = document.getElementById('globalSearchResults');
       const status = document.getElementById('globalSearchStatus');
+      const searchFlip = window.spMotion
+        ? window.spMotion.captureListFlip(results, '[data-search-tab-id]', 'data-search-tab-id')
+        : null;
       results.replaceChildren();
       let total = 0, files = 0;
       if (query.trim()) {
@@ -256,6 +268,7 @@
           total += hits.length;
           files++;
           const group = document.createElement('div');
+          group.dataset.searchTabId = tab.id;
           group.className = 'border-b border-slate-200/80 dark:border-zinc-800';
           const heading = document.createElement('div');
           heading.className = 'px-3 py-1.5 bg-slate-50 dark:bg-zinc-900 text-[11px] font-semibold';
@@ -278,6 +291,9 @@
             group.append(button);
           });
           results.append(group);
+        }
+        if (total > 0 && searchFlip && window.spMotion) {
+          window.spMotion.playListFlip(searchFlip, results, '[data-search-tab-id]', 'data-search-tab-id', { allowInitialInsert: true, enterY: 4 });
         }
       }
       if (!total) {
@@ -762,7 +778,11 @@
 
     function toggleTheme() {
       appState.darkMode = !appState.darkMode;
-      applyTheme();
+      if (window.spMotion && typeof window.spMotion.runThemeTransition === 'function') {
+        window.spMotion.runThemeTransition(applyTheme);
+      } else {
+        applyTheme();
+      }
       saveTabsToStorage();
       showToast(appState.darkMode ? t('🌙 Modo oscuro activado', '🌙 Dark mode enabled') : t('☀️ Modo claro activado', '☀️ Light mode enabled'));
     }

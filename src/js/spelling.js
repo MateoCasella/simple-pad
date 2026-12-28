@@ -553,9 +553,13 @@
       for (const option of select.options) option.textContent = labels[option.value];
       select.value = appState.spellingMode;
       const list = panel.querySelector('#personalWordList');
+      const dictFlip = window.spMotion
+        ? window.spMotion.captureListFlip(list, 'li[data-word]', 'data-word')
+        : null;
       list.replaceChildren();
       for (const word of appState.personalDictionary || []) {
         const row = document.createElement('li');
+        row.dataset.word = word;
         row.className = 'flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-zinc-800/80 font-mono text-xs';
         row.append(document.createTextNode(word));
         const button = document.createElement('button');
@@ -570,6 +574,9 @@
         row.append(button);
         list.append(row);
       }
+      if (dictFlip && window.spMotion) {
+        window.spMotion.playListFlip(dictFlip, list, 'li[data-word]', 'data-word', { allowInitialInsert: true, enterY: -4 });
+      }
       const ignoredSection = panel.querySelector('#noteIgnoredWordsSection');
       const ignoredTitle = panel.querySelector('#noteIgnoredWordsTitle');
       const ignoredList = panel.querySelector('#noteIgnoredWordList');
@@ -577,9 +584,13 @@
       const ignoredWords = Array.isArray(activeTab?.ignoredWords) ? activeTab.ignoredWords : [];
       if (ignoredTitle) ignoredTitle.textContent = labels.ignoredInNoteTitle;
       if (ignoredList) {
+        const ignoredFlip = window.spMotion
+          ? window.spMotion.captureListFlip(ignoredList, 'li[data-word]', 'data-word')
+          : null;
         ignoredList.replaceChildren();
         for (const word of ignoredWords) {
           const row = document.createElement('li');
+          row.dataset.word = word;
           row.className = 'flex items-center justify-between gap-2 py-1 px-2 rounded hover:bg-slate-100 dark:hover:bg-zinc-800/80 font-mono text-xs';
           row.append(document.createTextNode(word));
           const button = document.createElement('button');
@@ -589,6 +600,9 @@
           button.onclick = () => unignoreWordInTab(word, activeTab);
           row.append(button);
           ignoredList.append(row);
+        }
+        if (ignoredFlip && window.spMotion) {
+          window.spMotion.playListFlip(ignoredFlip, ignoredList, 'li[data-word]', 'data-word', { allowInitialInsert: true, enterY: -4 });
         }
       }
       if (ignoredSection) ignoredSection.classList.toggle('hidden', ignoredWords.length === 0);
