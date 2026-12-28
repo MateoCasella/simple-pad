@@ -203,7 +203,7 @@ function ensureExpandedJson() {
   return pre.textContent;
 }
 
-async function copyJsonSelection(text, message) {
+async function copyJsonSelection(text, message, button) {
   const view = jsonExplorer, dialog = view.dialog;
   const status = dialog.querySelector('[data-copy-status]');
   try {
@@ -211,6 +211,7 @@ async function copyJsonSelection(text, message) {
     if (!dialog.open || jsonExplorer !== view) return;
     status.textContent = message;
     dialog.querySelector('[data-manual-copy]').hidden = true;
+    if (button && window.spMotion) window.spMotion.flashCopied(button);
   } catch {
     if (!dialog.open || jsonExplorer !== view) return;
     const field = dialog.querySelector('[data-manual-copy]');
@@ -225,6 +226,7 @@ async function copyJsonSelection(text, message) {
 function closeJsonExplorer() {
   const dialog = document.getElementById('jsonReadingDialog');
   if (dialog.open) return;
+  if (window.spMotion) window.spMotion.resetCopyFlash(dialog);
   jsonExplorer = null;
   dialog.querySelector('pre').replaceChildren();
   dialog.querySelector('.json-tree-content').replaceChildren();
@@ -237,6 +239,7 @@ function closeJsonExplorer() {
 function openJsonExplorer(source) {
   const model = indexJsonDocument(source);
   const dialog = document.getElementById('jsonReadingDialog'), tree = dialog.querySelector('.json-tree');
+  if (window.spMotion) window.spMotion.resetCopyFlash(dialog);
   const v = { source, model, dialog, tree, content: tree.firstElementChild, order: jsonVisibleRows(model.root),
     open: new Set([model.root.id]), current: model.root, hits: [], matched: new Set(), visible: [], hit: -1, query: '' };
   jsonExplorer = v;
@@ -307,8 +310,8 @@ jsonDialog.addEventListener('click', event => {
   else if (button?.hasAttribute('data-next')) selectJsonSearchHit(1);
   else if (button?.hasAttribute('data-fold')) { v.open.clear(); v.current = v.model.root; refreshJsonTree(true); }
   else if (button?.hasAttribute('data-expand')) { v.open = new Set(v.model.nodes.filter(n => n.children?.length).map(n => n.id)); refreshJsonTree(true); }
-  else if (button?.hasAttribute('data-copy-value')) copyJsonSelection(v.current.source.slice(v.current.start, v.current.end), jsonUi('Valor copiado', 'Value copied'));
-  else if (button?.hasAttribute('data-copy-path')) copyJsonSelection(jsonNodePath(v.current), jsonUi('Ruta copiada', 'Path copied'));
+  else if (button?.hasAttribute('data-copy-value')) copyJsonSelection(v.current.source.slice(v.current.start, v.current.end), jsonUi('Valor copiado', 'Value copied'), button);
+  else if (button?.hasAttribute('data-copy-path')) copyJsonSelection(jsonNodePath(v.current), jsonUi('Ruta copiada', 'Path copied'), button);
 });
 jsonDialog.querySelector('.json-tree').addEventListener('keydown', event => {
   const v = jsonExplorer, node = v.current, index = v.visible.indexOf(node);

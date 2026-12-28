@@ -229,6 +229,115 @@
     return true;
   }
 
+  const copyFlashState = new WeakMap();
+
+  function escapeFlashText(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function restoreFlashedButton(btn) {
+    const entry = copyFlashState.get(btn);
+    if (!entry) return;
+    if (entry.timer) clearTimeout(entry.timer);
+    copyFlashState.delete(btn);
+    btn.classList.remove('sp-copy-flashing');
+    btn.innerHTML = entry.origHtml;
+  }
+
+  function resetCopyFlash(target) {
+    if (!target) return;
+    if (target.nodeType === 1 && copyFlashState.has(target)) {
+      restoreFlashedButton(target);
+    }
+    if (typeof target.querySelectorAll === 'function') {
+      target.querySelectorAll('.sp-copy-flashing').forEach(restoreFlashedButton);
+    }
+  }
+
+  function flashCopied(btnEl, options) {
+    if (!btnEl || btnEl.nodeType !== 1) return false;
+    const opts = options || {};
+    const existing = copyFlashState.get(btnEl);
+    if (existing && existing.timer) clearTimeout(existing.timer);
+    const origHtml = existing ? existing.origHtml : btnEl.innerHTML;
+    let flashHtml;
+    if (typeof opts.html === 'string') {
+      flashHtml = opts.html;
+    } else {
+      const defaultLabel = (typeof appState !== 'undefined' && appState && appState.lang === 'en')
+        ? '✓ Copied'
+        : '✓ Copiado';
+      const label = typeof opts.label === 'string' ? opts.label : defaultLabel;
+      flashHtml = `<span class="sp-copy-feedback-label">${escapeFlashText(label)}</span>`;
+    }
+    btnEl.classList.add('sp-copy-flashing');
+    btnEl.innerHTML = flashHtml;
+    if (canAnimate(btnEl) && isRendered(btnEl)) {
+      btnEl.animate(
+        [
+          { opacity: 0.72, transform: 'scale(0.96)' },
+          { opacity: 1, transform: 'scale(1)' }
+        ],
+        { duration: 140, easing: EASE_OUT }
+      );
+    }
+    const duration = typeof opts.duration === 'number' ? opts.duration : 1200;
+    const timer = setTimeout(() => {
+      copyFlashState.delete(btnEl);
+      btnEl.classList.remove('sp-copy-flashing');
+      if (btnEl.isConnected) {
+        btnEl.innerHTML = origHtml;
+      }
+    }, duration);
+    copyFlashState.set(btnEl, { origHtml, timer });
+    return true;
+  }
+
+  function revealWidget(widget) {
+    if (!canAnimate(widget) || !isRendered(widget)) return false;
+    widget.animate(
+      [
+        { opacity: 0, transform: 'translateY(4px)' },
+        { opacity: 1, transform: 'translateY(0)' }
+      ],
+      { duration: 160, easing: EASE_OUT }
+    );
+    return true;
+  }
+
+  function animateNewConnector(widget, connId) {
+    if (!widget || !connId || !canAnimate(widget) || !isRendered(widget)) return false;
+    const esc = (typeof CSS !== 'undefined' && typeof CSS.escape === 'function')
+      ? CSS.escape(connId)
+      : String(connId).replace(/["\\]/g, '\\$&');
+    const group = widget.querySelector(`.diagram-connector-group[data-conn-id="${esc}"]`);
+    const line = group ? group.querySelector('line.diagram-connector-line') : null;
+    if (!line || typeof line.animate !== 'function') return false;
+    const x1 = parseFloat(line.getAttribute('x1')) || 0;
+    const y1 = parseFloat(line.getAttribute('y1')) || 0;
+    const x2 = parseFloat(line.getAttribute('x2')) || 0;
+    const y2 = parseFloat(line.getAttribute('y2')) || 0;
+    const length = Math.max(12, Math.hypot(x2 - x1, y2 - y1));
+    const dash = length.toFixed(2);
+    line.animate(
+      [
+        { strokeDasharray: dash, strokeDashoffset: dash, opacity: 0.4 },
+        { strokeDasharray: dash, strokeDashoffset: '0', opacity: 1 }
+      ],
+      { duration: 200, easing: EASE_OUT }
+    );
+    for (const cardEl of group.querySelectorAll('.diagram-card-bg, .diagram-card-text')) {
+      if (typeof cardEl.animate === 'function') {
+        cardEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 50, easing: EASE_OUT });
+      }
+    }
+    return true;
+  }
+
   window.spMotion = {
     prefersReducedMotion,
     setReducedMotionOverride,
@@ -237,6 +346,11 @@
     captureListFlip,
     playListFlip,
     pulsePaneSwap,
-    runThemeTransition
+    runThemeTransition,
+    flashCopied,
+    resetCopyFlash,
+    revealWidget,
+    animateNewConnector
   };
+  window.spFlashCopied = flashCopied;
 })();

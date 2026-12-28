@@ -847,7 +847,7 @@
           <div class="flex items-center gap-0.5">
             <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); openScienceCommandsModal('all')" title="Comandos de ciencias (copiar y pegar)" aria-label="Comandos de ciencias" class="w-5 h-5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-100 flex items-center justify-center text-[11px] font-bold transition">?</button>
             <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); toggleMathPreviewOnly('${mathId}')" title="${st.previewOnly ? 'Editar expresión' : 'Ver solo expresión renderizada'}" class="px-1.5 py-0.5 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-500 dark:text-zinc-400 text-[10px] transition">${st.previewOnly ? (appState.lang === 'en' ? 'Edit' : 'Editar') : (appState.lang === 'en' ? 'Preview' : 'Solo vista')}</button>
-            <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); copyMathWidgetContent('${mathId}')" title="Copiar expresión" aria-label="Copiar fórmula" class="w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
+            <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); copyMathWidgetContent('${mathId}', this)" title="Copiar expresión" aria-label="Copiar fórmula" class="btn-copy-math w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </button>
             <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); removeMathWidget('${mathId}')" title="Eliminar bloque" aria-label="Eliminar bloque" class="w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
@@ -921,12 +921,14 @@
       handleMathWidgetInput(mathId, ta);
     }
 
-    function copyMathWidgetContent(mathId) {
+    function copyMathWidgetContent(mathId, btnEl) {
       if (!isValidSafeId(mathId)) return;
-      const widget = getActiveEditor().querySelector(`.math-widget[data-math-id="${mathId}"]`);
+      const widget = btnEl?.closest?.('.math-widget') || getActiveEditor()?.querySelector(`.math-widget[data-math-id="${mathId}"]`);
       if (!widget) return;
       const st = parseMathWidgetState(widget);
+      const targetBtn = btnEl || widget.querySelector('.btn-copy-math');
       Promise.resolve(writeTextToSystemClipboard(st.expr || '')).then(() => {
+        if (window.spMotion) window.spMotion.flashCopied(targetBtn);
         showToast(t('Expresión copiada al portapapeles', 'Expression copied to clipboard'));
       }, () => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
@@ -988,6 +990,7 @@
       }
 
       mountMathWidget(widget);
+      if (window.spMotion) window.spMotion.revealWidget(widget);
       const ta = widget.querySelector('textarea.math-input-layer');
       if (ta) ta.focus();
       handleLiveSheetInput();
@@ -1040,6 +1043,7 @@
       }
 
       mountCodeWidget(widget);
+      if (window.spMotion) window.spMotion.revealWidget(widget);
       const ta = widget.querySelector('textarea.code-input-layer');
       if (ta) ta.focus();
       handleLiveSheetInput(true);

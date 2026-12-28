@@ -429,22 +429,16 @@
       }
     }
 
-    function flashCopyButton(btnEl, successHtml, duration = 1400) {
+    function flashCopyButton(btnEl, successHtml, duration = 1200) {
       if (!btnEl) return;
-      if (!btnEl.dataset.origHtml) btnEl.dataset.origHtml = btnEl.innerHTML;
-      if (btnEl._flashTimer) clearTimeout(btnEl._flashTimer);
-      btnEl.innerHTML = successHtml;
-      btnEl._flashTimer = setTimeout(() => {
-        btnEl._flashTimer = null;
-        if (document.body.contains(btnEl) && btnEl.dataset.origHtml !== undefined) {
-          btnEl.innerHTML = btnEl.dataset.origHtml;
-        }
-      }, duration);
+      if (window.spMotion && typeof window.spMotion.flashCopied === 'function') {
+        window.spMotion.flashCopied(btnEl, typeof successHtml === 'string' ? { html: successHtml, duration } : { duration });
+      }
     }
 
     function copyDiagramWidget(diagId, btnEl) {
       persistShapeTextIfActive();
-      const widget = getDiagramWidgetById(diagId);
+      const widget = btnEl?.closest?.('.diagram-widget') || getDiagramWidgetById(diagId);
       if (!widget) return;
       const stateObj = parseDiagramState(widget);
       const plainText = formatDiagramPlainText(stateObj);
@@ -457,11 +451,8 @@
       Promise.resolve(writeTextToSystemClipboard(plainText)).catch(() => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
       });
-      flashCopyButton(
-        btnEl,
-        '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
-        1400
-      );
+      const targetBtn = btnEl || widget.querySelector('.btn-copy-diagram');
+      if (window.spMotion) window.spMotion.flashCopied(targetBtn);
       showToast('✓ Pizarra copiada (usá Ctrl+V en la hoja o el botón Pegar copia)');
     }
 
@@ -508,6 +499,7 @@
         editor.appendChild(trailingDiv);
       }
       mountDiagramWidget(newWidget);
+      if (window.spMotion) window.spMotion.revealWidget(newWidget);
       handleLiveSheetInput();
       return newWidget;
     }
@@ -595,7 +587,7 @@
         </div>
 
         <div class="diagram-canvas-scroll">
-          <div class="diagram-canvas" style="height: ${canvasHeight}px; min-width: ${canvasWidth}px; width: 100%;" onmousedown="handleDiagramCanvasMouseDown(event, '${diagId}')" oncontextmenu="openDiagramContextMenu(event, '${diagId}', 'canvas', null)">
+          <div class="diagram-canvas" ${rt.connectMode ? 'data-connect-mode="true"' : ''} style="height: ${canvasHeight}px; min-width: ${canvasWidth}px; width: 100%;" onmousedown="handleDiagramCanvasMouseDown(event, '${diagId}')" oncontextmenu="openDiagramContextMenu(event, '${diagId}', 'canvas', null)">
             <svg class="diagram-svg-layer absolute inset-0 w-full h-full pointer-events-auto"></svg>
             <div class="diagram-shapes-layer absolute inset-0 w-full h-full pointer-events-none"></div>
             <div class="diagram-board-resizer-bottom" style="right: 14px;" onmousedown="startDiagramBoardResize(event, '${diagId}', 'y')"></div>
@@ -846,6 +838,7 @@
       }
 
       mountDiagramWidget(widget);
+      if (window.spMotion) window.spMotion.revealWidget(widget);
       setActiveDiagramFocus(diagId, widget);
       handleLiveSheetInput();
       { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
@@ -991,11 +984,13 @@
             c => c.from === rt.connectSourceId && c.to === shapeId
           );
           const chosenType = rt.connectType || 'arrow';
+          let createdConnId = null;
           if (existingConn) {
             existingConn.type = chosenType;
           } else {
+            createdConnId = 'conn-' + crypto.randomUUID();
             stateObj.connectors.push({
-              id: 'conn-' + crypto.randomUUID(),
+              id: createdConnId,
               from: rt.connectSourceId,
               to: shapeId,
               type: chosenType
@@ -1006,6 +1001,7 @@
           rt.selectedShapeId = shapeId;
           saveDiagramState(widget, stateObj);
           mountDiagramWidget(widget);
+          if (createdConnId && window.spMotion) window.spMotion.animateNewConnector(widget, createdConnId);
           showToast('✓ Formas conectadas');
       { const _ht = getActiveTab(); if (_ht) scheduleHistorySnapshot(_ht.id, true); }
         } else {
@@ -1421,6 +1417,7 @@
         rt.editingShapeId = null;
         saveDiagramState(widget, stateObj);
         mountDiagramWidget(widget);
+        if (window.spMotion) window.spMotion.animateNewConnector(widget, connector.id);
         scheduleHistorySnapshot(getActiveTab().id, true);
         showToast('Conexión pegada');
         return true;

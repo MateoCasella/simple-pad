@@ -13,6 +13,7 @@
   --sp-dur-panel: 200ms;
   --sp-dur-exit: 110ms;
   --sp-dur-theme: 160ms;
+  --sp-dur-pulse: 1350ms;
 }
 
 /* 1. Directional transform-origin ("Emerge from trigger") */
@@ -379,6 +380,61 @@ html.sp-theme-transition :is(
     color var(--sp-dur-theme) var(--sp-ease-in-out);
 }
 
+/* ========================================================= */
+/* Fase 3: In-place copy confirmation & Diagram connectMode  */
+/* ========================================================= */
+
+button.sp-copy-flashing {
+  color: #059669 !important;
+  border-color: rgba(5, 150, 105, 0.35) !important;
+  background-color: rgba(16, 185, 129, 0.10) !important;
+  white-space: nowrap;
+}
+
+html.dark button.sp-copy-flashing {
+  color: #34d399 !important;
+  border-color: rgba(52, 211, 153, 0.35) !important;
+  background-color: rgba(16, 185, 129, 0.14) !important;
+}
+
+button.sp-copy-flashing:is(.w-5, .w-6) {
+  width: auto !important;
+  min-width: max-content;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
+}
+
+.sp-copy-feedback-label {
+  font-family: 'Saira', 'Bahnschrift', 'Segoe UI', system-ui, sans-serif;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  pointer-events: none;
+}
+
+button.sp-copy-flashing:is(.w-5, .w-6) .sp-copy-feedback-label {
+  font-size: 10.5px;
+}
+
+.diagram-canvas[data-connect-mode="true"] {
+  cursor: crosshair;
+}
+
+@keyframes sp-connect-source-pulse {
+  0%, 100% {
+    opacity: 1;
+    box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.24);
+  }
+  50% {
+    opacity: 0.84;
+    box-shadow: 0 0 0 5px rgba(22, 163, 74, 0.40);
+  }
+}
+
+.diagram-shape.shape-connect-source {
+  animation: sp-connect-source-pulse var(--sp-dur-pulse) var(--sp-ease-in-out) infinite;
+}
+
 /* 5. Print & Reduced Motion Guardrails (scoped via tokens — never use * { !important } which breaks Blink execCommand('hiliteColor') inside contenteditable) */
 @media print {
   :root {
@@ -388,6 +444,11 @@ html.sp-theme-transition :is(
     --sp-dur-panel: 0ms;
     --sp-dur-exit: 0ms;
     --sp-dur-theme: 0ms;
+    --sp-dur-pulse: 0ms;
+  }
+
+  .diagram-shape.shape-connect-source {
+    animation: none;
   }
 }
 
@@ -399,5 +460,10 @@ html.sp-theme-transition :is(
     --sp-dur-panel: 0ms;
     --sp-dur-exit: 0ms;
     --sp-dur-theme: 0ms;
+    --sp-dur-pulse: 0ms;
+  }
+
+  .diagram-shape.shape-connect-source {
+    animation: none;
   }
 }

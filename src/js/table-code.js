@@ -320,7 +320,7 @@
 
     function copyTableWidget(tblId, btnEl) {
       if (!isValidSafeId(tblId)) return;
-      const widget = getActiveEditor().querySelector(`.table-widget[data-table-id="${tblId}"]`);
+      const widget = btnEl?.closest?.('.table-widget') || getActiveEditor()?.querySelector(`.table-widget[data-table-id="${tblId}"]`);
       if (!widget) return;
       saveTableStateFromDOM(widget);
       const st = parseTableState(widget);
@@ -334,11 +334,8 @@
       Promise.resolve(writeTextToSystemClipboard(plainText)).catch(() => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
       });
-      flashCopyButton(
-        btnEl,
-        '<svg class="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>',
-        1400
-      );
+      const targetBtn = btnEl || widget.querySelector('.btn-copy-table');
+      if (window.spMotion) window.spMotion.flashCopied(targetBtn);
       showToast('✓ Tabla copiada al portapapeles (podés pegarla con Ctrl+V)');
     }
 
@@ -363,6 +360,7 @@
         editor.appendChild(trailingDiv);
       }
       mountTableWidget(newWidget);
+      if (window.spMotion) window.spMotion.revealWidget(newWidget);
       handleLiveSheetInput();
       return newWidget;
     }
@@ -426,6 +424,7 @@
       }
 
       mountTableWidget(widget);
+      if (window.spMotion) window.spMotion.revealWidget(widget);
       const firstCell = widget.querySelector('th, td');
       if (firstCell) firstCell.focus();
       handleLiveSheetInput();
@@ -781,7 +780,7 @@
           <div class="flex items-center gap-0.5">
             ${st.lang === 'json' ? `<button type="button" class="json-block-action" data-json-action="format" onmousedown="event.preventDefault()" onclick="formatJsonWidget(this.closest(\'.code-widget\'))">${jsonActionLabel('format')}</button>
               <button type="button" class="json-block-action" data-json-action="explore" onmousedown="event.preventDefault()" onclick="showInnerJson(this.closest(\'.code-widget\'))">${jsonActionLabel('explore')}</button>` : ''}
-            <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); copyCodeWidgetContent('${codeId}')" title="Copiar código" aria-label="Copiar código" class="w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
+            <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); copyCodeWidgetContent('${codeId}', this)" title="Copiar código" aria-label="Copiar código" class="btn-copy-code w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
             </button>
             <button type="button" onmousedown="event.preventDefault(); event.stopPropagation(); removeCodeWidget('${codeId}')" title="Eliminar bloque de código" aria-label="Eliminar bloque de código" class="w-6 h-6 rounded hover:bg-slate-200/80 dark:hover:bg-zinc-800 text-slate-400 hover:text-slate-600 dark:text-zinc-500 dark:hover:text-zinc-300 flex items-center justify-center transition">
@@ -886,12 +885,14 @@
       showToast(`Resaltado de código: ${LANGUAGE_LABELS[newLang] || newLang}`);
     }
 
-    function copyCodeWidgetContent(codeId) {
+    function copyCodeWidgetContent(codeId, btnEl) {
       if (!isValidSafeId(codeId)) return;
-      const widget = getActiveEditor().querySelector(`.code-widget[data-code-id="${codeId}"]`);
+      const widget = btnEl?.closest?.('.code-widget') || getActiveEditor()?.querySelector(`.code-widget[data-code-id="${codeId}"]`);
       if (!widget) return;
       const st = parseCodeWidgetState(widget);
+      const targetBtn = btnEl || widget.querySelector('.btn-copy-code');
       Promise.resolve(writeTextToSystemClipboard(st.code || '')).then(() => {
+        if (window.spMotion) window.spMotion.flashCopied(targetBtn);
         showToast(t('✓ Código copiado', '✓ Code copied'));
       }, () => {
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));

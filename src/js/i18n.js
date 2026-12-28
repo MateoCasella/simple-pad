@@ -242,6 +242,9 @@
 
     function applyLanguage(langCode, silent = false) {
       const lang = langCode === 'en' ? 'en' : 'es';
+      if (window.spMotion && typeof window.spMotion.resetCopyFlash === 'function') {
+        window.spMotion.resetCopyFlash(document);
+      }
       appState.lang = lang;
       document.documentElement.lang = lang;
       document.querySelectorAll('.code-widget [data-json-action]').forEach(button => {

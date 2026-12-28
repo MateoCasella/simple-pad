@@ -94,6 +94,7 @@ function placeJsonWidget(editor, range, code) {
     widget.after(paragraph);
   }
   mountCodeWidget(widget);
+  if (window.spMotion) window.spMotion.revealWidget(widget);
   widget.querySelector('textarea').focus();
   handleLiveSheetInput(true);
   return widget;
@@ -178,6 +179,7 @@ function showInnerJson(widget) {
   }
 }
 
-async function copyInnerJson() {
-  return copyJsonSelection(ensureExpandedJson(), jsonUi('JSON expandido copiado', 'Expanded JSON copied'));
+async function copyInnerJson(btnEl) {
+  const btn = btnEl || document.querySelector('#jsonReadingDialog [data-copy]');
+  return copyJsonSelection(ensureExpandedJson(), jsonUi('JSON expandido copiado', 'Expanded JSON copied'), btn);
 }
