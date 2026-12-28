@@ -1211,12 +1211,180 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   }, 'Fase 3 in-place copy confirmation, widget reveal, SVG connector draw-in and reduced-motion');
   assert.deepEqual(external, [], 'Sin recursos externos tras Fase 3');
 
+  // UX/UI & Motion — Fase 4: full audit across tokens, BUG-52 locks, tab.html invariance & remaining floating surfaces
+  const fase4MotionAudit = await run(() => {
+    const prevTabs = appState.tabs;
+    const prevActive = appState.activeTabId;
+    const prevDark = appState.darkMode;
+    const tokPop = document.getElementById('tokenCalculatorPopover');
+    const warnEl = document.getElementById('sessionSaveWarning');
+    const prevWarnHidden = warnEl ? warnEl.hidden : true;
+    try {
+      const rootStyle = getComputedStyle(document.documentElement);
+      const easeTokens = ['--sp-ease-out', '--sp-ease-in-out', '--sp-spring-snappy'];
+      const durTokens = ['--sp-dur-micro', '--sp-dur-fast', '--sp-dur-normal', '--sp-dur-panel', '--sp-dur-exit', '--sp-dur-theme', '--sp-dur-pulse'];
+      const allTenTokensDefined = [...easeTokens, ...durTokens].every(name => Boolean(rootStyle.getPropertyValue(name).trim()));
+      const osReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const durValuesOk = durTokens.every(name => {
+        const ms = parseFloat(rootStyle.getPropertyValue(name));
+        return osReduced ? (Number.isFinite(ms) && ms <= 1) : (Number.isFinite(ms) && ms >= 100);
+      });
+
+      appState.tabs = [{ id: 'f4-1', title: 'audit.md', html: '<div><br></div>' }];
+      appState.activeTabId = 'f4-1';
+      renderAll();
+      const ed = getActiveEditor();
+
+      // 1. Code highlight font-weight / font-style locks (BUG-52) in light & dark mode
+      insertCodeWidgetWithLang('javascript');
+      const codeWidget = ed.querySelector('.code-widget');
+      const ta = codeWidget.querySelector('textarea.code-input-layer');
+      ta.value = 'const x = 1; // nota';
+      handleCodeWidgetInput(codeWidget.dataset.codeId, ta);
+      const kw = codeWidget.querySelector('.tok-kw');
+      const com = codeWidget.querySelector('.tok-com');
+      const codeLockLight = Boolean(kw && com && getComputedStyle(kw).fontWeight === '400' && getComputedStyle(com).fontStyle === 'normal');
+      appState.darkMode = true;
+      applyTheme();
+      const codeLockDark = Boolean(kw && com && getComputedStyle(kw).fontWeight === '400' && getComputedStyle(com).fontStyle === 'normal');
+      appState.darkMode = prevDark;
+      applyTheme();
+
+      // 2. spFlashCopied keeps comparableFileContent(tab.html, 'md') invariant before/during/after flash
+      const codeCopyBtn = codeWidget.querySelector('.btn-copy-code');
+      const mdBefore = comparableFileContent(getActiveTab().html, 'md');
+      window.spFlashCopied(codeCopyBtn, { duration: 1200 });
+      const mdDuring = comparableFileContent(ed.innerHTML, 'md');
+      window.spMotion.resetCopyFlash(document);
+      const mdAfter = comparableFileContent(ed.innerHTML, 'md');
+      const tabContentInvariant = mdBefore === mdDuring && mdDuring === mdAfter;
+
+      // 3. .widget-dropdown-menu & .diagram-dropdown-menu origins + Modern 4px radius
+      const codeMenu = codeWidget.querySelector('.widget-dropdown-menu');
+      codeMenu.classList.remove('hidden');
+      const widgetMenuOk = getComputedStyle(codeMenu).transformOrigin === '0px 0px' && getComputedStyle(codeMenu).borderRadius === '4px';
+      codeMenu.classList.add('hidden');
+
+      insertDiagramInSheet();
+      const diagWidget = ed.querySelector('.diagram-widget');
+      const diagMenu = diagWidget.querySelector('.diagram-dropdown-menu');
+      diagMenu.classList.remove('hidden');
+      const diagMenuOk = getComputedStyle(diagMenu).transformOrigin === '0px 0px' && getComputedStyle(diagMenu).borderRadius === '4px';
+      diagMenu.classList.add('hidden');
+
+      // 4. #replaceRowContainer origin & immediate hide
+      toggleFindReplaceBar(true, true);
+      const repRow = document.getElementById('replaceRowContainer');
+      const repOriginX = parseFloat(getComputedStyle(repRow).transformOrigin.split(' ')[0]);
+      const repOpenOk = getComputedStyle(repRow).display !== 'none' && repOriginX > 100;
+      toggleReplaceSection(false);
+      toggleFindReplaceBar(false);
+      const repClosedOk = getComputedStyle(repRow).display === 'none';
+
+      // 5. #tokenCalculatorPopover stays horizontally centered (preserves translateX(-50%)) & hides immediately
+      toggleTokenCalculator();
+      const tokRect = tokPop.getBoundingClientRect();
+      const tokCenteredOk = tokRect.width > 0 && Math.abs((tokRect.left + tokRect.right) / 2 - window.innerWidth / 2) <= 2;
+      closeTokenCalculator();
+      const tokClosedOk = getComputedStyle(tokPop).display === 'none';
+
+      // 6. #scienceAutocompletePopup below/above flip near top & bottom viewport edges
+      insertMathWidgetInSheet('', 'math');
+      const mathWidget = ed.querySelector('.math-widget');
+      const mathTa = mathWidget.querySelector('textarea.math-input-layer');
+      mathTa.value = '\\';
+      mathTa.setSelectionRange(1, 1);
+      const prevMathStyle = mathWidget.style.cssText;
+      mathWidget.style.cssText = 'position:fixed;top:60px;left:12px;width:280px;z-index:40;';
+      updateScienceAutocomplete(mathWidget.dataset.mathId, mathTa);
+      const sciPop = document.getElementById('scienceAutocompletePopup');
+      const sciBelowOk = sciPop.dataset.placement === 'below';
+
+      mathWidget.style.cssText = 'position:fixed;bottom:6px;left:12px;width:280px;z-index:40;';
+      updateScienceAutocomplete(mathWidget.dataset.mathId, mathTa);
+      const sciAboveOk = sciPop.dataset.placement === 'above' &&
+        sciPop.getBoundingClientRect().bottom <= mathTa.getBoundingClientRect().top + 1;
+      closeScienceAutocomplete();
+      mathWidget.style.cssText = prevMathStyle;
+
+      // 7. #sessionSaveWarning immediate hide when [hidden] is set
+      warnEl.hidden = false;
+      const warnShown = getComputedStyle(warnEl).display !== 'none';
+      warnEl.hidden = true;
+      const warnInstantHide = getComputedStyle(warnEl).display === 'none';
+
+      return {
+        allTenTokensDefined,
+        durValuesOk,
+        codeLockLight,
+        codeLockDark,
+        tabContentInvariant,
+        widgetMenuOk,
+        diagMenuOk,
+        repOpenOk,
+        repClosedOk,
+        tokCenteredOk,
+        tokClosedOk,
+        sciBelowOk,
+        sciAboveOk,
+        warnShown,
+        warnInstantHide
+      };
+    } finally {
+      window.spMotion.resetCopyFlash(document);
+      closeScienceAutocomplete();
+      closeTokenCalculator();
+      toggleFindReplaceBar(false);
+      if (warnEl) warnEl.hidden = prevWarnHidden;
+      appState.tabs = prevTabs;
+      appState.activeTabId = prevActive;
+      appState.darkMode = prevDark;
+      applyTheme();
+      renderAll();
+      saveTabsToStorage();
+    }
+  });
+  assert.deepEqual(fase4MotionAudit, {
+    allTenTokensDefined: true,
+    durValuesOk: true,
+    codeLockLight: true,
+    codeLockDark: true,
+    tabContentInvariant: true,
+    widgetMenuOk: true,
+    diagMenuOk: true,
+    repOpenOk: true,
+    repClosedOk: true,
+    tokCenteredOk: true,
+    tokClosedOk: true,
+    sciBelowOk: true,
+    sciAboveOk: true,
+    warnShown: true,
+    warnInstantHide: true
+  }, 'Fase 4 full UX/UI & motion regression audit');
+  assert.deepEqual(external, [], 'Sin recursos externos tras auditoría Fase 4');
+
   if (typeof require === 'function') {
     const fs = require('node:fs');
     const os = require('node:os');
     const path = require('node:path');
     const EventEmitter = require('node:events');
     const ws = require('../electron/window-state.js');
+
+    // Static checks on motion.css and motion.js (avoids SecurityError from sheet.cssRules under file://)
+    const motionCss = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles', 'motion.css'), 'utf8');
+    const motionJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'js', 'motion.js'), 'utf8');
+    const durNames = ['--sp-dur-micro', '--sp-dur-fast', '--sp-dur-normal', '--sp-dur-panel', '--sp-dur-exit', '--sp-dur-theme', '--sp-dur-pulse'];
+    const printBlock = (motionCss.match(/@media print\s*\{([\s\S]*?)\n\}/) || [])[1] || '';
+    const rmBlock = (motionCss.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/) || [])[1] || '';
+    for (const [label, block] of [['@media print', printBlock], ['@media (prefers-reduced-motion: reduce)', rmBlock]]) {
+      for (const tok of durNames) {
+        assert.ok(block.includes(`${tok}: 0ms;`), `${label} debe colapsar ${tok} a 0ms`);
+      }
+      assert.match(block, /\.diagram-shape\.shape-connect-source\s*\{[^}]*animation:\s*none;/, `${label} debe desactivar pulso de conexión`);
+    }
+    assert.ok(!/^\s*\*[\s,:{]*[^}]*!important/m.test(motionCss), 'motion.css no debe usar reglas universales * con !important (BUG-15)');
+    assert.ok(!/https?:\/\//i.test(motionCss), 'motion.css debe ser 100% offline');
+    assert.ok(!/https?:\/\//i.test(motionJs), 'motion.js debe ser 100% offline');
 
     // Centrado inicial exacto en resoluciones comunes (incluyendo DPI 125% / 150%)
     const expectedCenters = [

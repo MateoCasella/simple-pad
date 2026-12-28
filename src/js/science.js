@@ -314,10 +314,6 @@
       const pop = document.getElementById('scienceAutocompletePopup');
       if (!pop || !sciAcState.open || !sciAcState.textarea) return;
       const rect = sciAcState.textarea.getBoundingClientRect();
-      const left = Math.max(8, Math.min(rect.left + 14, window.innerWidth - 310));
-      const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 230));
-      pop.style.left = left + 'px';
-      pop.style.top = top + 'px';
 
       pop.innerHTML = sciAcState.items.map((item, idx) => {
         const isSel = idx === sciAcState.selectedIdx;
@@ -329,7 +325,23 @@
           <span class="text-[10px] font-sans opacity-70 shrink-0">${escapeHtml(item.desc)}</span>
         </button>`;
       }).join('');
+      pop.style.visibility = 'hidden';
       pop.classList.remove('hidden');
+      const popW = pop.offsetWidth || 280;
+      const popH = pop.offsetHeight || 220;
+      const left = Math.max(8, Math.min(rect.left + 14, window.innerWidth - popW - 8));
+      let top = rect.bottom + 4;
+      let flipped = false;
+      if (top + popH > window.innerHeight - 8 && rect.top - popH - 4 >= 8) {
+        top = rect.top - popH - 4;
+        flipped = true;
+      } else {
+        top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
+      }
+      pop.dataset.placement = flipped ? 'above' : 'below';
+      pop.style.left = Math.round(left) + 'px';
+      pop.style.top = Math.round(top) + 'px';
+      pop.style.visibility = '';
     }
 
     function acceptScienceAutocomplete(idx) {

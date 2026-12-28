@@ -19,6 +19,8 @@
 /* 1. Directional transform-origin ("Emerge from trigger") */
 header .dropdown-panel,
 nav > div:first-child .dropdown-panel,
+.widget-dropdown-menu,
+.diagram-dropdown-menu,
 #tabContextMenu,
 #diagramContextMenu,
 #commandPalettePopup,
@@ -32,12 +34,13 @@ nav > div:first-child .dropdown-panel,
 #menuTextFormats,
 #menuListTypes,
 #menuInsertWidgets,
-.widget-dropdown-menu {
+#replaceRowContainer {
   transform-origin: top right;
 }
 
 #commandPalettePopup[data-placement="above"],
-#wordAutocompletePopup[data-placement="above"] {
+#wordAutocompletePopup[data-placement="above"],
+#scienceAutocompletePopup[data-placement="above"] {
   transform-origin: bottom left;
 }
 
@@ -46,6 +49,8 @@ nav > div:first-child .dropdown-panel,
       DOM/layout checks in npm test (tests/interface.cjs, tests/search.cjs). */
 .dropdown-panel:not(.hidden),
 .widget-dropdown-menu:not(.hidden),
+.diagram-dropdown-menu:not(.hidden),
+#replaceRowContainer:not(.hidden),
 #tabContextMenu:not(.hidden),
 #diagramContextMenu:not(.hidden),
 #commandPalettePopup:not(.hidden),
@@ -61,6 +66,8 @@ nav > div:first-child .dropdown-panel,
 @starting-style {
   .dropdown-panel:not(.hidden),
   .widget-dropdown-menu:not(.hidden),
+  .diagram-dropdown-menu:not(.hidden),
+  #replaceRowContainer:not(.hidden),
   #tabContextMenu:not(.hidden),
   #diagramContextMenu:not(.hidden),
   #commandPalettePopup:not(.hidden),
@@ -71,7 +78,8 @@ nav > div:first-child .dropdown-panel,
   }
 
   #commandPalettePopup[data-placement="above"]:not(.hidden),
-  #wordAutocompletePopup[data-placement="above"]:not(.hidden) {
+  #wordAutocompletePopup[data-placement="above"]:not(.hidden),
+  #scienceAutocompletePopup[data-placement="above"]:not(.hidden) {
     opacity: 0;
     transform: translateY(4px) scale(0.985);
   }
@@ -90,6 +98,38 @@ nav > div:first-child .dropdown-panel,
   #findReplaceBar:not(.hidden) {
     opacity: 0;
     transform: translateY(-4px) scale(0.985);
+  }
+}
+
+#tokenCalculatorPopover:not(.hidden) {
+  transform-origin: bottom center;
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-fast) var(--sp-ease-out),
+    transform var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+@starting-style {
+  #tokenCalculatorPopover:not(.hidden) {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.98);
+  }
+}
+
+#sessionSaveWarning:not([hidden]) {
+  transform-origin: bottom left;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-normal) var(--sp-ease-out),
+    transform var(--sp-dur-normal) var(--sp-ease-out);
+}
+
+@starting-style {
+  #sessionSaveWarning:not([hidden]) {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
   }
 }
 
@@ -223,6 +263,7 @@ dialog[open]::backdrop {
   nav button,
   #newTabBtn,
   #classicStatusBar button,
+  #tokenCalculatorPopover button,
   .code-widget-header button,
   .math-widget-header button,
   .table-toolbar button,
@@ -233,7 +274,7 @@ dialog[open]::backdrop {
   #shortcutsGuideModal button,
   #scienceCommandsModal button,
   dialog button
-):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(:disabled) {
+):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(.diagram-dropdown-menu button):not(:disabled) {
   transition:
     background-color var(--sp-dur-micro) ease,
     color var(--sp-dur-micro) ease,
@@ -246,6 +287,7 @@ dialog[open]::backdrop {
   nav button,
   #newTabBtn,
   #classicStatusBar button,
+  #tokenCalculatorPopover button,
   .code-widget-header button,
   .math-widget-header button,
   .table-toolbar button,
@@ -256,7 +298,7 @@ dialog[open]::backdrop {
   #shortcutsGuideModal button,
   #scienceCommandsModal button,
   dialog button
-):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(:disabled):active {
+):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(.diagram-dropdown-menu button):not(:disabled):active {
   transform: scale(0.97);
   transition-duration: 0ms;
 }
@@ -282,20 +324,21 @@ dialog[open]::backdrop {
 }
 
 /* Crisp keyboard focus ring outside editing sheets */
-:is(header, nav, footer, dialog, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
+:is(header, nav, footer, dialog, #tokenCalculatorPopover, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
   :is(button, select, [tabindex="0"]):focus-visible {
   outline: 2px solid #0284c7;
   outline-offset: 1px;
 }
 
 html.dark
-  :is(header, nav, footer, dialog, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
+  :is(header, nav, footer, dialog, #tokenCalculatorPopover, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
   :is(button, select, [tabindex="0"]):focus-visible {
   outline-color: #38bdf8;
 }
 
 html.theme-modern .dropdown-panel button:focus-visible,
 html.theme-modern .widget-dropdown-menu button:focus-visible,
+html.theme-modern .diagram-dropdown-menu button:focus-visible,
 html.theme-modern #tabContextMenu button:focus-visible,
 html.theme-modern #diagramContextMenu button:focus-visible,
 html.theme-modern #browserSpellingMenu button:focus-visible {
