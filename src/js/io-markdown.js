@@ -1113,10 +1113,13 @@
         showToast(t('No se pudo copiar al portapapeles', 'Could not copy to clipboard'));
       });
       const tokCount = estimateTokenCount(md);
-      flashCopyButton(
-        btnEl,
-        `<span class="text-emerald-600 dark:text-emerald-400 font-semibold">✓ Copiado (~${tokCount.toLocaleString('es-AR')} tokens)</span>`,
-        1600
-      );
+      const tokLabel = appState.lang === 'en'
+        ? `✓ Copied (~${tokCount.toLocaleString('en-US')} tokens)`
+        : `✓ Copiado (~${tokCount.toLocaleString('es-AR')} tokens)`;
+      if (window.spMotion) {
+        window.spMotion.flashCopied(btnEl, { label: tokLabel, duration: 1200 });
+      } else {
+        flashCopyButton(btnEl, tokLabel, 1200);
+      }
       showToast(`Copiado en Markdown listo para IA (~${tokCount} tokens)`);
     }

@@ -974,6 +974,243 @@ module.exports = async function testInterface({ run, reload, key, external }) {
   }, 'Fase 2 WAAPI FLIP tabs/lists, split pane, theme transition and reduced-motion');
   assert.deepEqual(external, [], 'Sin recursos externos tras cargar motion.js');
 
+  // UX/UI & Motion — Fase 3: in-place copy confirmation, widget reveal, SVG connector draw-in & connectMode pulse
+  const fase3Motion = await run(async () => {
+    const prevTabs = appState.tabs;
+    const prevActive = appState.activeTabId;
+    const prevLang = appState.lang;
+    const prevZoom = appState.zoomPercent;
+    const savedClipboard = navigator.clipboard;
+    const aiBtn = document.getElementById('btnCopyForAI');
+    const aiOrigHtml = aiBtn ? aiBtn.innerHTML : '';
+    const jsonDlg = document.getElementById('jsonReadingDialog');
+
+    const copyBtn = document.createElement('button');
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: async () => {} }
+      });
+      window.spMotion.setReducedMotionOverride(false);
+      setLanguage('es');
+
+      appState.tabs = [{ id: 'f3-1', title: 'fase3.md', html: '<div><br></div>' }];
+      appState.activeTabId = 'f3-1';
+      renderAll();
+
+      const ed = getActiveEditor();
+      const waapiAnims = (el) => el ? el.getAnimations().filter(a => typeof CSSTransition === 'undefined' || !(a instanceof CSSTransition)) : [];
+      // 1. One-shot reveal on newly inserted widgets
+      insertTableInSheet();
+      const tbl = ed.querySelector('.table-widget');
+      const tableRevealOk = Boolean(tbl && waapiAnims(tbl).length === 1);
+
+      insertDiagramInSheet();
+      const diag = ed.querySelector('.diagram-widget');
+      const diagRevealOk = Boolean(diag && waapiAnims(diag).length === 1);
+
+      insertCodeWidgetWithLang('javascript');
+      const code = ed.querySelector('.code-widget');
+      const codeRevealOk = Boolean(code && waapiAnims(code).length === 1);
+
+      insertMathWidgetInSheet('E = mc^2', 'physics');
+      const math = ed.querySelector('.math-widget');
+      const mathRevealOk = Boolean(math && waapiAnims(math).length === 1);
+
+      const jsonLine = document.createElement('div');
+      jsonLine.innerHTML = '<br>';
+      ed.appendChild(jsonLine);
+      const jRange = document.createRange();
+      jRange.setStart(jsonLine, 0);
+      jRange.collapse(true);
+      const jsonWidget = placeJsonWidget(ed, jRange, '{"a":"{\\"b\\":1}"}');
+      const jsonRevealOk = Boolean(jsonWidget && waapiAnims(jsonWidget).length === 1);
+
+      // Existing widgets must NOT animate on renderAll()
+      renderAll();
+      const noReloadReveal = ed.querySelectorAll('.table-widget, .diagram-widget, .code-widget, .math-widget').length === 5 &&
+        Array.from(ed.querySelectorAll('.table-widget, .diagram-widget, .code-widget, .math-widget'))
+          .every(w => waapiAnims(w).length === 0);
+
+      // 2. In-place copy confirmation (WeakMap-backed, no data-orig-html, restores cleanly)
+      const tblCopy = ed.querySelector('.btn-copy-table');
+      const tblCopyOrig = tblCopy.innerHTML;
+      const diagCopy = ed.querySelector('.btn-copy-diagram');
+      const codeCopy = ed.querySelector('.code-widget .btn-copy-code');
+      const mathCopy = ed.querySelector('.math-widget .btn-copy-math');
+
+      copyTableWidget(ed.querySelector('.table-widget').dataset.tableId, tblCopy);
+      copyDiagramWidget(ed.querySelector('.diagram-widget').dataset.diagramId, diagCopy);
+      copyCodeWidgetContent(ed.querySelector('.code-widget').dataset.codeId, codeCopy);
+      copyMathWidgetContent(ed.querySelector('.math-widget').dataset.mathId, mathCopy);
+      await new Promise(r => setTimeout(r, 15));
+
+      const iconCopyOk = [tblCopy, diagCopy, codeCopy, mathCopy].every(b =>
+        b && b.classList.contains('sp-copy-flashing') &&
+        b.textContent.includes('✓ Copiado') &&
+        !('origHtml' in b.dataset)
+      );
+      // Saved tab.html must stay free of flashing state attributes
+      const cleanTabHtml = !ed.querySelector('[data-orig-html]');
+
+      // Copy for AI w-full layout width must remain intact while flashing (offsetWidth ignores scale(0.96) pulse)
+      const tokPopover = document.getElementById('tokenCalculatorPopover');
+      tokPopover.classList.remove('hidden');
+      const aiWidthBefore = aiBtn.offsetWidth;
+      copyActiveTabForAI(aiBtn);
+      const aiWidthDuring = aiBtn.offsetWidth;
+      const aiFlashOk = aiBtn.classList.contains('sp-copy-flashing') &&
+        aiBtn.textContent.includes('✓ Copiado') &&
+        aiWidthBefore > 200 &&
+        Math.abs(aiWidthDuring - aiWidthBefore) <= 2;
+      tokPopover.classList.add('hidden');
+
+      // Short timeout restoration test
+      copyBtn.innerHTML = '<svg></svg>';
+      document.body.appendChild(copyBtn);
+      window.spFlashCopied(copyBtn, { duration: 35 });
+      const shortStarted = copyBtn.classList.contains('sp-copy-flashing') && copyBtn.textContent.includes('✓ Copiado');
+      await new Promise(r => setTimeout(r, 60));
+      const shortRestored = !copyBtn.classList.contains('sp-copy-flashing') && copyBtn.innerHTML === '<svg></svg>';
+      copyBtn.remove();
+
+      // Language switch resets any active flash cleanly without overwriting translated label
+      setLanguage('en');
+      const resetOnLang = !aiBtn.classList.contains('sp-copy-flashing') && !tblCopy.classList.contains('sp-copy-flashing');
+      window.spFlashCopied(tblCopy, { duration: 1200 });
+      const enCopyLabelOk = tblCopy.textContent.includes('✓ Copied');
+      window.spMotion.resetCopyFlash(document);
+
+      // JSON Explorer copy buttons flash in-place and reset on reopen/language change
+      openJsonExplorer('{"a":"{\\"b\\":1}"}');
+      const jValBtn = jsonDlg.querySelector('[data-copy-value]');
+      const jPathBtn = jsonDlg.querySelector('[data-copy-path]');
+      const jExpBtn = jsonDlg.querySelector('[data-copy]');
+      jValBtn.click();
+      jPathBtn.click();
+      jExpBtn.click();
+      await new Promise(r => setTimeout(r, 15));
+      const jsonFlashOk = [jValBtn, jPathBtn, jExpBtn].every(b =>
+        b.classList.contains('sp-copy-flashing') && b.textContent.includes('✓ Copied')
+      );
+      openJsonExplorer('{"x":1}');
+      const jsonResetOnReopen = !jValBtn.classList.contains('sp-copy-flashing') &&
+        jValBtn.textContent === 'Copy value' &&
+        jPathBtn.textContent === 'Copy path' &&
+        jExpBtn.textContent === 'Copy expanded JSON';
+      jsonDlg.close();
+      setLanguage('es');
+
+      // 3. Diagram connectMode crosshair, source pulse & SVG connector draw-in (new line only)
+      appState.zoomPercent = 150;
+      applyVisualPreferences();
+      const board = ed.querySelector('.diagram-widget');
+      const diagId = board.dataset.diagramId;
+      const state0 = parseDiagramState(board);
+      const origConnId = state0.connectors[0].id;
+      const sh2 = state0.shapes[1].id;
+      const sh3 = state0.shapes[2].id;
+      startDiagramConnectWithType(diagId, 'arrow');
+      const canvasEl = board.querySelector('.diagram-canvas');
+      const connectCursorOk = canvasEl.dataset.connectMode === 'true' && getComputedStyle(canvasEl).cursor === 'crosshair';
+      const sh2El = board.querySelector(`.diagram-shape[data-shape-id="${sh2}"]`);
+      sh2El.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      const osReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const expectedPulseAnim = osReducedMotion ? 'none' : 'sp-connect-source-pulse';
+      const sourceEl = board.querySelector('.diagram-shape.shape-connect-source');
+      const sourcePulseOk = Boolean(sourceEl && getComputedStyle(sourceEl).animationName === expectedPulseAnim);
+      const sh3El = board.querySelector(`.diagram-shape[data-shape-id="${sh3}"]`);
+      sh3El.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      const state1 = parseDiagramState(board);
+      const newConn = state1.connectors.find(c => c.id !== origConnId);
+      const origLine = board.querySelector(`.diagram-connector-group[data-conn-id="${origConnId}"] line.diagram-connector-line`);
+      const newLine = newConn ? board.querySelector(`.diagram-connector-group[data-conn-id="${newConn.id}"] line.diagram-connector-line`) : null;
+      const connDrawOk = Boolean(origLine && newLine && origLine.getAnimations().length === 0 && newLine.getAnimations().length === 1);
+      const shapeTextEl = board.querySelector('.diagram-shape-text');
+      const diagramLocksOk = getComputedStyle(shapeTextEl).fontSize === '12px' &&
+        getComputedStyle(board.querySelector('.diagram-canvas')).transform === 'none';
+
+      // 4. Reduced motion skips widget reveal & connector draw-in WAAPI animations
+      window.spMotion.setReducedMotionOverride(true);
+      insertTableInSheet();
+      const rmTables = ed.querySelectorAll('.table-widget');
+      const rmTableAnims = rmTables[rmTables.length - 1].getAnimations().length;
+      const sh1 = state1.shapes[0].id;
+      startDiagramConnectWithType(diagId, 'arrow');
+      board.querySelector(`.diagram-shape[data-shape-id="${sh1}"]`).dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      board.querySelector(`.diagram-shape[data-shape-id="${sh3}"]`).dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      const rmState = parseDiagramState(board);
+      const rmConn = rmState.connectors.find(c => c.from === sh1 && c.to === sh3);
+      const rmLine = rmConn ? board.querySelector(`.diagram-connector-group[data-conn-id="${rmConn.id}"] line.diagram-connector-line`) : null;
+      const rmConnAnims = rmLine ? rmLine.getAnimations().length : -1;
+
+      return {
+        tableRevealOk,
+        diagRevealOk,
+        codeRevealOk,
+        mathRevealOk,
+        jsonRevealOk,
+        noReloadReveal,
+        iconCopyOk,
+        cleanTabHtml,
+        tblCopyOrigChanged: Boolean(tblCopyOrig),
+        aiFlashOk,
+        shortStarted,
+        shortRestored,
+        resetOnLang,
+        enCopyLabelOk,
+        jsonFlashOk,
+        jsonResetOnReopen,
+        connectCursorOk,
+        sourcePulseOk,
+        connDrawOk,
+        diagramLocksOk,
+        rmTableAnims,
+        rmConnAnims
+      };
+    } finally {
+      window.spMotion.setReducedMotionOverride(null);
+      window.spMotion.resetCopyFlash(document);
+      if (aiBtn) aiBtn.innerHTML = aiOrigHtml;
+      document.getElementById('tokenCalculatorPopover')?.classList.add('hidden');
+      if (jsonDlg?.open) jsonDlg.close();
+      copyBtn.remove();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: savedClipboard });
+      appState.tabs = prevTabs;
+      appState.activeTabId = prevActive;
+      appState.zoomPercent = prevZoom;
+      setLanguage(prevLang || 'es');
+      applyVisualPreferences();
+      renderAll();
+      saveTabsToStorage();
+    }
+  });
+  assert.deepEqual(fase3Motion, {
+    tableRevealOk: true,
+    diagRevealOk: true,
+    codeRevealOk: true,
+    mathRevealOk: true,
+    jsonRevealOk: true,
+    noReloadReveal: true,
+    iconCopyOk: true,
+    cleanTabHtml: true,
+    tblCopyOrigChanged: true,
+    aiFlashOk: true,
+    shortStarted: true,
+    shortRestored: true,
+    resetOnLang: true,
+    enCopyLabelOk: true,
+    jsonFlashOk: true,
+    jsonResetOnReopen: true,
+    connectCursorOk: true,
+    sourcePulseOk: true,
+    connDrawOk: true,
+    diagramLocksOk: true,
+    rmTableAnims: 0,
+    rmConnAnims: 0
+  }, 'Fase 3 in-place copy confirmation, widget reveal, SVG connector draw-in and reduced-motion');
+  assert.deepEqual(external, [], 'Sin recursos externos tras Fase 3');
+
   if (typeof require === 'function') {
     const fs = require('node:fs');
     const os = require('node:os');
