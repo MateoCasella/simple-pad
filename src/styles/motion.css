@@ -1,0 +1,322 @@
+/* ========================================================= */
+/* SIMPLE PAD — MOTION TOKENS & NATIVE CSS TRANSITIONS       */
+/* Fase 1: 100% offline, GPU-composited, zero JS deps        */
+/* ========================================================= */
+
+:root {
+  --sp-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --sp-ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
+  --sp-spring-snappy: linear(0, 0.42, 0.84, 1.03, 1.01, 1);
+  --sp-dur-micro: 100ms;
+  --sp-dur-fast: 140ms;
+  --sp-dur-normal: 180ms;
+  --sp-dur-panel: 200ms;
+  --sp-dur-exit: 110ms;
+}
+
+/* 1. Directional transform-origin ("Emerge from trigger") */
+header .dropdown-panel,
+nav > div:first-child .dropdown-panel,
+#tabContextMenu,
+#diagramContextMenu,
+#commandPalettePopup,
+#wordAutocompletePopup,
+#scienceAutocompletePopup,
+#browserSpellingMenu {
+  transform-origin: top left;
+}
+
+#menuFindHighlight,
+#menuTextFormats,
+#menuListTypes,
+#menuInsertWidgets,
+.widget-dropdown-menu {
+  transform-origin: top right;
+}
+
+#commandPalettePopup[data-placement="above"],
+#wordAutocompletePopup[data-placement="above"] {
+  transform-origin: bottom left;
+}
+
+/* 2. Entry transitions via @starting-style on .hidden-toggled surfaces.
+      Exits stay immediate (display: none at 0ms) to preserve synchronous
+      DOM/layout checks in npm test (tests/interface.cjs, tests/search.cjs). */
+.dropdown-panel:not(.hidden),
+.widget-dropdown-menu:not(.hidden),
+#tabContextMenu:not(.hidden),
+#diagramContextMenu:not(.hidden),
+#commandPalettePopup:not(.hidden),
+#wordAutocompletePopup:not(.hidden),
+#scienceAutocompletePopup:not(.hidden) {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-fast) var(--sp-ease-out),
+    transform var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+@starting-style {
+  .dropdown-panel:not(.hidden),
+  .widget-dropdown-menu:not(.hidden),
+  #tabContextMenu:not(.hidden),
+  #diagramContextMenu:not(.hidden),
+  #commandPalettePopup:not(.hidden),
+  #wordAutocompletePopup:not(.hidden),
+  #scienceAutocompletePopup:not(.hidden) {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+
+  #commandPalettePopup[data-placement="above"]:not(.hidden),
+  #wordAutocompletePopup[data-placement="above"]:not(.hidden) {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+
+#findReplaceBar:not(.hidden) {
+  transform-origin: top right;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-fast) var(--sp-ease-out),
+    transform var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+@starting-style {
+  #findReplaceBar:not(.hidden) {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+
+#notepadToast:not(.hidden) {
+  transform-origin: bottom right;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-normal) var(--sp-ease-out),
+    transform var(--sp-dur-normal) var(--sp-spring-snappy);
+}
+
+@starting-style {
+  #notepadToast:not(.hidden) {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+/* Modal backdrops & inner cards (.hidden-toggled overlays) */
+:is(#renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal):not(.hidden) {
+  opacity: 1;
+  transition: opacity var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+@starting-style {
+  :is(#renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal):not(.hidden) {
+    opacity: 0;
+  }
+}
+
+:is(#renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal):not(.hidden) > div {
+  transform-origin: center center;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity var(--sp-dur-normal) var(--sp-ease-out),
+    transform var(--sp-dur-normal) var(--sp-ease-out);
+}
+
+@starting-style {
+  :is(#renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal):not(.hidden) > div {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* 3. Native <dialog> & [popover] — asymmetric entry + exit with allow-discrete */
+dialog {
+  opacity: 0;
+  transform: translateY(6px) scale(0.985);
+  pointer-events: none;
+  transition:
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    transform var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity var(--sp-dur-normal) var(--sp-ease-out),
+    transform var(--sp-dur-normal) var(--sp-ease-out),
+    overlay var(--sp-dur-normal) allow-discrete,
+    display var(--sp-dur-normal) allow-discrete;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity var(--sp-dur-normal) var(--sp-ease-out),
+    overlay var(--sp-dur-normal) allow-discrete,
+    display var(--sp-dur-normal) allow-discrete;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+#browserSpellingMenu {
+  opacity: 0;
+  transform: translateY(-3px) scale(0.985);
+  pointer-events: none;
+  transition:
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    transform var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
+}
+
+#browserSpellingMenu:popover-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity var(--sp-dur-fast) var(--sp-ease-out),
+    transform var(--sp-dur-fast) var(--sp-ease-out),
+    overlay var(--sp-dur-fast) allow-discrete,
+    display var(--sp-dur-fast) allow-discrete;
+}
+
+@starting-style {
+  #browserSpellingMenu:popover-open {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.985);
+  }
+}
+
+/* 4. Tactile button, tab & keyboard focus micro-feedback */
+:is(
+  nav button,
+  #newTabBtn,
+  #classicStatusBar button,
+  .code-widget-header button,
+  .math-widget-header button,
+  .table-toolbar button,
+  .diagram-toolbar button,
+  #renameTabModal button,
+  #trashModal button,
+  #globalSearchModal button,
+  #shortcutsGuideModal button,
+  #scienceCommandsModal button,
+  dialog button
+):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(:disabled) {
+  transition:
+    background-color var(--sp-dur-micro) ease,
+    color var(--sp-dur-micro) ease,
+    border-color var(--sp-dur-micro) ease,
+    opacity var(--sp-dur-micro) ease,
+    transform var(--sp-dur-micro) var(--sp-ease-out);
+}
+
+:is(
+  nav button,
+  #newTabBtn,
+  #classicStatusBar button,
+  .code-widget-header button,
+  .math-widget-header button,
+  .table-toolbar button,
+  .diagram-toolbar button,
+  #renameTabModal button,
+  #trashModal button,
+  #globalSearchModal button,
+  #shortcutsGuideModal button,
+  #scienceCommandsModal button,
+  dialog button
+):not(.dropdown-panel button):not(.widget-dropdown-menu button):not(:disabled):active {
+  transform: scale(0.97);
+  transition-duration: 0ms;
+}
+
+#tabsStrip [data-tab-id] {
+  transition:
+    background-color var(--sp-dur-micro) ease,
+    color var(--sp-dur-micro) ease,
+    border-color var(--sp-dur-micro) ease;
+}
+
+#tabsStrip [data-tab-id] button:not(:disabled) {
+  transition:
+    background-color var(--sp-dur-micro) ease,
+    color var(--sp-dur-micro) ease,
+    opacity var(--sp-dur-micro) ease,
+    transform var(--sp-dur-micro) var(--sp-ease-out);
+}
+
+#tabsStrip [data-tab-id] button:not(:disabled):active {
+  transform: scale(0.9);
+  transition-duration: 0ms;
+}
+
+/* Crisp keyboard focus ring outside editing sheets */
+:is(header, nav, footer, dialog, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
+  :is(button, select, [tabindex="0"]):focus-visible {
+  outline: 2px solid #0284c7;
+  outline-offset: 1px;
+}
+
+html.dark
+  :is(header, nav, footer, dialog, #renameTabModal, #trashModal, #globalSearchModal, #shortcutsGuideModal, #scienceCommandsModal)
+  :is(button, select, [tabindex="0"]):focus-visible {
+  outline-color: #38bdf8;
+}
+
+html.theme-modern .dropdown-panel button:focus-visible,
+html.theme-modern .widget-dropdown-menu button:focus-visible,
+html.theme-modern #tabContextMenu button:focus-visible,
+html.theme-modern #diagramContextMenu button:focus-visible,
+html.theme-modern #browserSpellingMenu button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 5. Print & Reduced Motion Guardrails (scoped via tokens — never use * { !important } which breaks Blink execCommand('hiliteColor') inside contenteditable) */
+@media print {
+  :root {
+    --sp-dur-micro: 0ms;
+    --sp-dur-fast: 0ms;
+    --sp-dur-normal: 0ms;
+    --sp-dur-panel: 0ms;
+    --sp-dur-exit: 0ms;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --sp-dur-micro: 0ms;
+    --sp-dur-fast: 0ms;
+    --sp-dur-normal: 0ms;
+    --sp-dur-panel: 0ms;
+    --sp-dur-exit: 0ms;
+  }
+}

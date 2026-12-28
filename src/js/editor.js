@@ -423,11 +423,14 @@
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
       const rectTop = Number.isFinite(rect.top) ? rect.top : rect.bottom - 20;
       let top = rect.bottom + 6;
+      let flipped = false;
       if (top + popH > window.innerHeight - 8 && rectTop - 6 - popH >= 8) {
         top = rectTop - popH - 6;
+        flipped = true;
       } else {
         top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
       }
+      pop.dataset.placement = flipped ? 'above' : 'below';
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
       pop.style.visibility = '';
@@ -726,11 +729,14 @@
       const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
       const rectTop = Number.isFinite(rect.top) ? rect.top : rect.bottom - 20;
       let top = rect.bottom + 6;
+      let flipped = false;
       if (top + popH > window.innerHeight - 8 && rectTop - 6 - popH >= 8) {
         top = rectTop - popH - 6;
+        flipped = true;
       } else {
         top = Math.max(8, Math.min(top, window.innerHeight - popH - 8));
       }
+      pop.dataset.placement = flipped ? 'above' : 'below';
       pop.style.left = `${Math.round(left)}px`;
       pop.style.top = `${Math.round(top)}px`;
       pop.style.visibility = '';
