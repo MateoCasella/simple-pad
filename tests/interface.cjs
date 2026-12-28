@@ -1115,8 +1115,10 @@ module.exports = async function testInterface({ run, reload, key, external }) {
       const connectCursorOk = canvasEl.dataset.connectMode === 'true' && getComputedStyle(canvasEl).cursor === 'crosshair';
       const sh2El = board.querySelector(`.diagram-shape[data-shape-id="${sh2}"]`);
       sh2El.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      const osReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const expectedPulseAnim = osReducedMotion ? 'none' : 'sp-connect-source-pulse';
       const sourceEl = board.querySelector('.diagram-shape.shape-connect-source');
-      const sourcePulseOk = Boolean(sourceEl && getComputedStyle(sourceEl).animationName === 'sp-connect-source-pulse');
+      const sourcePulseOk = Boolean(sourceEl && getComputedStyle(sourceEl).animationName === expectedPulseAnim);
       const sh3El = board.querySelector(`.diagram-shape[data-shape-id="${sh3}"]`);
       sh3El.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
       const state1 = parseDiagramState(board);
