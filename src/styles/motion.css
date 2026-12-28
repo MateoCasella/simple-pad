@@ -11,6 +11,7 @@
   --sp-dur-fast: 140ms;
   --sp-dur-normal: 180ms;
   --sp-dur-panel: 200ms;
+  --sp-dur-exit: 110ms;
 }
 
 /* 1. Directional transform-origin ("Emerge from trigger") */
@@ -140,10 +141,10 @@ dialog {
   transform: translateY(6px) scale(0.985);
   pointer-events: none;
   transition:
-    opacity 110ms var(--sp-ease-out),
-    transform 110ms var(--sp-ease-out),
-    overlay 110ms allow-discrete,
-    display 110ms allow-discrete;
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    transform var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
 }
 
 dialog[open] {
@@ -167,9 +168,9 @@ dialog[open] {
 dialog::backdrop {
   opacity: 0;
   transition:
-    opacity 110ms var(--sp-ease-out),
-    overlay 110ms allow-discrete,
-    display 110ms allow-discrete;
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
 }
 
 dialog[open]::backdrop {
@@ -191,10 +192,10 @@ dialog[open]::backdrop {
   transform: translateY(-3px) scale(0.985);
   pointer-events: none;
   transition:
-    opacity 95ms var(--sp-ease-out),
-    transform 95ms var(--sp-ease-out),
-    overlay 95ms allow-discrete,
-    display 95ms allow-discrete;
+    opacity var(--sp-dur-exit) var(--sp-ease-out),
+    transform var(--sp-dur-exit) var(--sp-ease-out),
+    overlay var(--sp-dur-exit) allow-discrete,
+    display var(--sp-dur-exit) allow-discrete;
 }
 
 #browserSpellingMenu:popover-open {
@@ -299,26 +300,23 @@ html.theme-modern #browserSpellingMenu button:focus-visible {
   outline-offset: -2px;
 }
 
-/* 5. Print & Reduced Motion Guardrails */
+/* 5. Print & Reduced Motion Guardrails (scoped via tokens — never use * { !important } which breaks Blink execCommand('hiliteColor') inside contenteditable) */
 @media print {
-  *, *::before, *::after {
-    transition: none !important;
-    animation: none !important;
+  :root {
+    --sp-dur-micro: 0ms;
+    --sp-dur-fast: 0ms;
+    --sp-dur-normal: 0ms;
+    --sp-dur-panel: 0ms;
+    --sp-dur-exit: 0ms;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --sp-dur-micro: 0.01ms;
-    --sp-dur-fast: 0.01ms;
-    --sp-dur-normal: 0.01ms;
-    --sp-dur-panel: 0.01ms;
-  }
-
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+    --sp-dur-micro: 0ms;
+    --sp-dur-fast: 0ms;
+    --sp-dur-normal: 0ms;
+    --sp-dur-panel: 0ms;
+    --sp-dur-exit: 0ms;
   }
 }

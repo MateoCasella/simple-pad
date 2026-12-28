@@ -55,7 +55,7 @@ Use shared CSS custom properties (in `src/styles/motion.css`):
 
 ### Mandatory Reduced-Motion Support
 
-- CSS: include `@media (prefers-reduced-motion: reduce)` resetting durations to `0.01ms` / `none` for transitions and animations.
+- CSS: collapse `:root` `--sp-dur-*` tokens to `0ms` inside `@media (prefers-reduced-motion: reduce)` (and `@media print`). **NEVER** use a universal `*, *::before, *::after { transition-duration: ... !important; animation-duration: ... !important; }` rule: universal `!important` declarations inside `#liveSheetEditor` / `#splitSheetEditor` trigger a Blink `EditingStyle` quirk where `document.execCommand('hiliteColor')` strips highlight `<span>` elements on Windows systems with OS animations disabled (`tests/editing.cjs:881`, `BUG-15`).
 - JS/WAAPI: guard every `element.animate(...)` call with:
   ```js
   const prefersReducedMotion = () =>
