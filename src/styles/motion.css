@@ -12,6 +12,7 @@
   --sp-dur-normal: 180ms;
   --sp-dur-panel: 200ms;
   --sp-dur-exit: 110ms;
+  --sp-dur-theme: 160ms;
 }
 
 /* 1. Directional transform-origin ("Emerge from trigger") */
@@ -300,6 +301,84 @@ html.theme-modern #browserSpellingMenu button:focus-visible {
   outline-offset: -2px;
 }
 
+/* ========================================================= */
+/* Fase 2: Active tab indicator, Split View & Theme switch   */
+/* ========================================================= */
+
+/* Preserve exact 27px tab height (1px border + 4px padding = prior 2px + 3px) */
+html.theme-modern #tabsStrip [data-tab-id][data-active="true"] {
+  border-top: 1px solid #a1a1aa !important;
+  padding-top: 4px !important;
+  z-index: 2;
+}
+
+html.theme-modern.dark #tabsStrip [data-tab-id][data-active="true"] {
+  border-top: 1px solid #52525b !important;
+  padding-top: 4px !important;
+  z-index: 2;
+}
+
+#tabsStrip [data-tab-id] .sp-tab-active-bar {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  right: -1px;
+  height: 2px;
+  background-color: #18181b;
+  border-radius: 2px 2px 0 0;
+  pointer-events: none;
+  transform-origin: left top;
+  z-index: 3;
+}
+
+html.dark #tabsStrip [data-tab-id] .sp-tab-active-bar {
+  background-color: #e4e4e7;
+}
+
+/* Split View entry via @starting-style (immediate display: none on close) */
+#splitPaneContainer:not(.hidden) {
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--sp-dur-fast) var(--sp-ease-out),
+    transform var(--sp-dur-fast) var(--sp-ease-out);
+}
+
+@starting-style {
+  #splitPaneContainer:not(.hidden) {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+/* Scoped chrome crossfade only during toggleTheme() — never #appLoadingSplash or editor descendants */
+html.sp-theme-transition :is(
+  body,
+  header,
+  nav,
+  main,
+  #liveSheetEditor,
+  #splitPaneContainer,
+  #splitSheetEditor,
+  #classicStatusBar,
+  #tabsStrip [data-tab-id],
+  #tabsStrip [data-tab-id] .sp-tab-active-bar,
+  #mainFormattingGroup,
+  #findReplaceBar,
+  .table-widget,
+  .code-widget,
+  .code-widget-header,
+  .math-widget,
+  .math-widget-header,
+  .diagram-widget,
+  .diagram-toolbar
+) {
+  transition:
+    background-color var(--sp-dur-theme) var(--sp-ease-in-out),
+    border-color var(--sp-dur-theme) var(--sp-ease-in-out),
+    color var(--sp-dur-theme) var(--sp-ease-in-out);
+}
+
 /* 5. Print & Reduced Motion Guardrails (scoped via tokens — never use * { !important } which breaks Blink execCommand('hiliteColor') inside contenteditable) */
 @media print {
   :root {
@@ -308,6 +387,7 @@ html.theme-modern #browserSpellingMenu button:focus-visible {
     --sp-dur-normal: 0ms;
     --sp-dur-panel: 0ms;
     --sp-dur-exit: 0ms;
+    --sp-dur-theme: 0ms;
   }
 }
 
@@ -318,5 +398,6 @@ html.theme-modern #browserSpellingMenu button:focus-visible {
     --sp-dur-normal: 0ms;
     --sp-dur-panel: 0ms;
     --sp-dur-exit: 0ms;
+    --sp-dur-theme: 0ms;
   }
 }

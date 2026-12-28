@@ -67,6 +67,9 @@
       const container = document.getElementById('trashListContainer');
       if (!container) return;
       purgeExpiredTrash();
+      const trashFlip = window.spMotion
+        ? window.spMotion.captureListFlip(container, 'tr[data-trash-id]', 'data-trash-id')
+        : null;
 
       const query = ((document.getElementById('trashSearchInput') || {}).value || '').trim().toLowerCase();
       const allItems = appState.trash || [];
@@ -131,6 +134,9 @@
           <tbody>${rowsHtml}</tbody>
         </table>
       `;
+      if (trashFlip && window.spMotion) {
+        window.spMotion.playListFlip(trashFlip, container, 'tr[data-trash-id]', 'data-trash-id');
+      }
     }
 
     function restoreSelectedTrashItem() {
@@ -274,6 +280,9 @@
       initTabsBarInteractions();
       const strip = document.getElementById('tabsStrip');
       if (!strip) return;
+      const tabsFlip = window.spMotion
+        ? window.spMotion.captureTabsSnapshot(strip)
+        : null;
       strip.innerHTML = '';
 
       appState.tabs.forEach(tab => {
@@ -285,7 +294,13 @@
             : 'bg-transparent text-slate-600 dark:text-slate-400 border-transparent hover:bg-white/60 dark:hover:bg-[#24262b]/60 hover:text-slate-800 dark:hover:text-slate-200'
         }`;
         tabEl.setAttribute('data-tab-id', tab.id);
-        if (isActive) tabEl.setAttribute('data-active', 'true');
+        if (isActive) {
+          tabEl.setAttribute('data-active', 'true');
+          const activeBar = document.createElement('span');
+          activeBar.className = 'sp-tab-active-bar';
+          activeBar.setAttribute('aria-hidden', 'true');
+          tabEl.appendChild(activeBar);
+        }
         tabEl.title = (typeof t === 'function')
           ? t('Doble clic para renombrar · Clic central para cerrar', 'Double-click to rename · Middle-click to close')
           : 'Doble clic para renombrar · Clic central para cerrar';
@@ -341,6 +356,9 @@
       });
       refreshFileIndicators();
       updateTrashBadge();
+      if (tabsFlip && window.spMotion) {
+        window.spMotion.playTabsFlip(strip, tabsFlip);
+      }
     }
 
     function openTabContextMenu(x, y, tabId) {
@@ -715,7 +733,7 @@
       if (!tabEl) return;
       if (tabEl.querySelector('.inline-tab-rename-input')) return;
 
-      const titleSpan = tabEl.querySelector('span.tab-title') || tabEl.querySelector('span:not(.file-change-dot)');
+      const titleSpan = tabEl.querySelector('span.tab-title') || tabEl.querySelector('span:not(.file-change-dot):not(.sp-tab-active-bar)');
       if (!titleSpan) return;
 
       const origTitle = tab.title || 'Sin título.md';
