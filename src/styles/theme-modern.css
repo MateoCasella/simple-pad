@@ -182,6 +182,7 @@
     }
     html.theme-modern .dropdown-panel,
     html.theme-modern .widget-dropdown-menu,
+    html.theme-modern .diagram-dropdown-menu,
     html.theme-modern #tabContextMenu,
     html.theme-modern #diagramContextMenu,
     html.theme-modern #browserSpellingMenu,
@@ -199,6 +200,7 @@
     }
     html.theme-modern.dark .dropdown-panel,
     html.theme-modern.dark .widget-dropdown-menu,
+    html.theme-modern.dark .diagram-dropdown-menu,
     html.theme-modern.dark #tabContextMenu,
     html.theme-modern.dark #diagramContextMenu,
     html.theme-modern.dark #browserSpellingMenu,
@@ -217,6 +219,7 @@
     }
     html.theme-modern .dropdown-panel button,
     html.theme-modern .widget-dropdown-menu button,
+    html.theme-modern .diagram-dropdown-menu button,
     html.theme-modern #tabContextMenu button,
     html.theme-modern #diagramContextMenu button,
     html.theme-modern #browserSpellingMenu button {
@@ -228,6 +231,7 @@
     }
     html.theme-modern .dropdown-panel button:focus-visible,
     html.theme-modern .widget-dropdown-menu button:focus-visible,
+    html.theme-modern .diagram-dropdown-menu button:focus-visible,
     html.theme-modern #tabContextMenu button:focus-visible,
     html.theme-modern #diagramContextMenu button:focus-visible,
     html.theme-modern #browserSpellingMenu button:focus-visible {

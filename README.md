@@ -8,7 +8,7 @@ A lightweight, 100% offline technical notepad (`v1.3.6`). It combines the speed 
 ## Key Features
 
 - **Sharp Modern Interface & Dark Mode**:
-  - Productivity-focused design using **Saira** and **Share Tech Mono** fonts, unified menus and dialogs, **Dark Mode** (`Alt+T`), instant zero-flash loading splash screen on both Web and Windows Desktop, frameless desktop window controls, draggable header, centered restored window geometry, and persisted window size/position/maximized state across sessions.
+  - Productivity-focused design using **Saira** and **Share Tech Mono** fonts, unified menus and dialogs, **Dark Mode** (`Alt+T`), instant zero-flash loading splash screen on both Web and Windows Desktop, frameless desktop window controls, draggable header, centered restored window geometry, persisted window size/position/maximized state across sessions, and 100% offline GPU-composited transitions (`src/styles/motion.css`, `src/js/motion.js`) with directional menus, zero-dependency WAAPI FLIP sliding tab indicator and dynamic lists, *in-place* `✓ Copied` feedback, SVG connector draw-in, and full `prefers-reduced-motion: reduce` support.
 - **Quick inline commands (`/`) and mentions (`@`)**:
   - Full-line formatting (`/grande`, `/mediano`, `/chico`, `/titulo`, `/subtitulo`, `/texto`, `/negrita`, `/cursiva`, `/subrayado`, `/tachado`, `/resaltado`, plus English aliases `/large`, `/medium`, `/small`, `/title`, `/subtitle`, `/text`, `/bold`, `/italic`, `/underline`, `/strike`, `/highlight`).
   - Interactive components (`/tabla` / `/table`, `/diagrama` / `/diagram`, `/matematica` / `/math`, `/fisica` / `/physics`, `/quimica` / `/chemistry`, `/js`, `/py`, `/c`, `/sql`, `/html`, `/json`) and date/time (`/hoy` / `/today`, `/hora` / `/time`, `/fecha` / `/date`).
@@ -80,11 +80,13 @@ simple-pad/
 ├── src/
 │   ├── styles/
 │   │   ├── base.css
+│   │   ├── motion.css
 │   │   ├── tailwind.css
 │   │   ├── theme-modern.css
 │   │   └── versions.css
 │   └── js/
 │       ├── state.js
+│       ├── motion.js
 │       ├── i18n.js
 │       ├── file-status.js
 │       ├── versions.js

@@ -50,17 +50,21 @@ Use shared CSS custom properties (in `src/styles/motion.css`):
   --sp-dur-fast: 140ms;
   --sp-dur-normal: 180ms;
   --sp-dur-panel: 200ms;
+  --sp-dur-exit: 110ms;
+  --sp-dur-theme: 160ms;
+  --sp-dur-pulse: 1350ms;
 }
 ```
 
 ### Mandatory Reduced-Motion Support
 
-- CSS: collapse `:root` `--sp-dur-*` tokens to `0ms` inside `@media (prefers-reduced-motion: reduce)` (and `@media print`). **NEVER** use a universal `*, *::before, *::after { transition-duration: ... !important; animation-duration: ... !important; }` rule: universal `!important` declarations inside `#liveSheetEditor` / `#splitSheetEditor` trigger a Blink `EditingStyle` quirk where `document.execCommand('hiliteColor')` strips highlight `<span>` elements on Windows systems with OS animations disabled (`tests/editing.cjs:881`, `BUG-15`).
+- CSS: collapse `:root` `--sp-dur-*` tokens to `0ms` inside `@media (prefers-reduced-motion: reduce)` (and `@media print`), and explicitly set `.diagram-shape.shape-connect-source { animation: none; }`. **NEVER** use a universal `*, *::before, *::after { transition-duration: ... !important; animation-duration: ... !important; }` rule: universal `!important` declarations inside `#liveSheetEditor` / `#splitSheetEditor` trigger a Blink `EditingStyle` quirk where `document.execCommand('hiliteColor')` strips highlight `<span>` elements on Windows systems with OS animations disabled (`tests/editing.cjs:881`, `BUG-15`).
 - JS/WAAPI: guard every `element.animate(...)` call with:
   ```js
   const prefersReducedMotion = () =>
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
   ```
+- **CI note (`windows-latest`):** Windows Server runners have OS animations disabled, so `matchMedia('(prefers-reduced-motion: reduce)').matches` is `true` by default in GitHub Actions. Use `window.spMotion.setReducedMotionOverride(false | true | null)` inside JS/WAAPI tests (always restoring `null` in `finally`), and branch CSS `getComputedStyle` assertions (e.g. `animationName`, `--sp-dur-*`) based on `matchMedia('(prefers-reduced-motion: reduce)').matches`.
 
 ### Keyboard & High-Frequency Immediacy
 
@@ -84,15 +88,16 @@ Violating these breaks existing assertions across the 13 Electron suites:
    - Keep `.diagram-shape-text` locked at `12px` under editor zoom (`BUG-59`).
    - Never apply persistent `transform: scale()` to `.diagram-canvas` or shapes during idle state (breaks drag/resize pointer coordinates and connector intersections).
    - Never overwrite `#desktopMaximizeBtn`, `.win-ctrl-min`, or `.win-ctrl-close` attributes outside `syncDesktopWindowControls`.
+   - Preserve horizontal centering transforms (e.g., `translateX(-50%)` on `#tokenCalculatorPopover`) in both open and `@starting-style` rules.
 
 ## 4. Core UX & Micro-Interaction Patterns
 
-- **Emerge from trigger:** Set `transform-origin` toward the button/corner/caret direction that opened the popup (`.dropdown-panel`, `#commandPalettePopup`, `#wordAutocompletePopup`, `#scienceAutocompletePopup`, `#tabContextMenu`, `#diagramContextMenu`).
-- **In-place confirmation:** On copy actions (code block copy, JSON Explorer copy path/value/expanded text, AI prompt copy, table/diagram copy), briefly morph the clicked button label/icon to `✓ Copiado` / `✓ Copied` for `1200ms` (with a crisp subtle scale/opacity pulse) in addition to or instead of forcing eyes to the bottom corner toast.
+- **Emerge from trigger:** Set `transform-origin` toward the button/corner/caret direction that opened the popup (`.dropdown-panel`, `.widget-dropdown-menu`, `.diagram-dropdown-menu`, `#replaceRowContainer`, `#commandPalettePopup`, `#wordAutocompletePopup`, `#scienceAutocompletePopup`, `#tabContextMenu`, `#diagramContextMenu`).
+- **In-place confirmation (`WeakMap` + `resetCopyFlash`):** On copy actions (code block copy, math copy, JSON Explorer copy path/value/expanded text, AI prompt copy, table/diagram copy), use `window.spMotion.flashCopied(button)` (`window.spFlashCopied`) to morph the clicked button label to `✓ Copiado` / `✓ Copied` for `1200ms`. Store original HTML in a `WeakMap` (never `dataset.origHtml` inside `#liveSheetEditor` so `tab.html` stays clean), call `resetCopyFlash(document)` inside `applyLanguage()` and `resetCopyFlash(dialog)` on `openJsonExplorer`/`closeJsonExplorer` to prevent stale label races, and trigger flash inside async clipboard success branches only.
 - **Spatial continuity (FLIP):**
-  - Sliding active-tab top indicator inside `#tabsStrip` on click / `Ctrl+Tab` using `getBoundingClientRect()` delta + WAAPI.
-  - Smooth insert/remove/reorder transitions in `#tabsStrip`, `#trashList`, `#personalWordList`, and `#globalSearchResults` using Simple Pad's own zero-dependency WAAPI FLIP helper in `src/js/motion.js` (no vendored third-party animation library).
-- **Subtle widget feedback:** One-shot reveal (`opacity` + tiny `translateY(4px)`) on newly inserted widgets (`/tabla`, `/diagrama`, `/js`, `/matematica`, JSON paste) and SVG `stroke-dashoffset` draw-in on newly added diagram connectors.
+  - Sliding active-tab top indicator (`.sp-tab-active-bar`) inside `#tabsStrip` on click / `Ctrl+Tab` using `getBoundingClientRect()` delta + WAAPI.
+  - Smooth insert/remove/reorder transitions in `#tabsStrip`, `#trashListContainer`, `#personalWordList`, `#noteIgnoredWordList`, and `#globalSearchResults` using Simple Pad's own zero-dependency WAAPI FLIP helper in `src/js/motion.js` (no vendored third-party animation library).
+- **Subtle widget feedback:** One-shot reveal (`opacity` + tiny `translateY(4px)`) on newly inserted/cloned widgets (`/tabla`, `/diagrama`, `/js`, `/matematica`, JSON paste) — never on `renderAll()` — and SVG `stroke-dashoffset` draw-in on newly added/pasted diagram connectors.
 
 ## 5. Verification Checklist
 
@@ -103,5 +108,6 @@ Before committing any UX/UI or motion change:
    - `external === []` in `tests/interface.cjs`.
    - Zero `pageerror`s and no broken `display`/`z-index`/`font-size`/`font-weight` assertions.
    - Clean behavior under `prefers-reduced-motion: reduce`.
+   - Note: `document.styleSheets[...].cssRules` throws `SecurityError` under `file://` in Chromium; inspect `src/styles/motion.css` via `fs.readFileSync` in the Node.js section of `tests/interface.cjs` and verify live styles with `getComputedStyle`.
 3. Verify `git status` keeps temporary scripts/screenshots outside the repository.
 4. When releasing or validating packaging, confirm `tests/verify-installed-asar.cjs` passes on Windows CI (`release.yml`).
