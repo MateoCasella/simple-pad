@@ -5,11 +5,13 @@
   "main": "electron/main.js",
   "license": "MIT",
   "scripts": {
+    "check": "node scripts/check.cjs",
     "test": "node tests/run.cjs",
+    "test:headless": "node tests/headless.cjs",
     "start": "electron .",
     "build": "node scripts/build-windows.cjs",
     "build:portable": "electron-builder --win portable --publish never",
-    "dist": "npm test && npm run build && npm run build:portable"
+    "dist": "npm run check && npm test && npm run build && npm run build:portable"
   },
   "devDependencies": {
     "@electron/asar": "^3.4.1",
