@@ -38,21 +38,28 @@ Guía compacta de arquitectura, invariantes y flujos para trabajar en **Simple P
 
 ## 4. Verificación y Pruebas
 
-- Validar sintaxis con `node --check` sobre cada archivo `.js`/`.cjs` modificado.
-- `npm test` (`node tests/run.cjs` → `tests/electron.cjs`) ejecuta las 13 suites oficiales en Electron:
+- `npm run check` (`scripts/check.cjs`): validación rápida (`< 1s`) de sintaxis (`node --check` sobre todos los `.js`/`.cjs`), sincronía de versión en los 5 archivos, CSP offline, higiene de `app.asar` y guardrails CSS (`BUG-15`, `BUG-52`).
+- `npm run test:headless` (`tests/headless.cjs`): ejecuta las 12 suites single-window en Chromium CDP sin X11 ni Electron GUI (admite filtro por suite, ej. `npm run test:headless -- interface json-explorer`; `multiwindow` requiere `npm test`).
+- `npm test` (`node tests/run.cjs` → `tests/electron.cjs`): ejecuta las 13 suites oficiales en Electron:
   `interface`, `session`, `multiwindow`, `editing`, `diagram`, `search`, `exports`, `json-science`, `file-status`, `json-explorer`, `json-errors`, `spelling`, `versions`.
   Permite filtrar por suite: `node tests/run.cjs interface editing`.
+- `.github/workflows/ci.yml` corre automáticamente en cada `pull_request` hacia `main` (`npm run check` + `npm test`, más build/verificación del instalador cuando cambian `electron/`, `scripts/`, `assets/`, `.github/workflows/` o `package(-lock).json`).
 - Bajo `file://` en Chromium, `document.styleSheets[...].cssRules` lanza `SecurityError`: usar `getComputedStyle` en el renderer o `fs.readFileSync` desde Node.
-- **UX/UI, transiciones y micro-interacciones:** activar y seguir la skill `.agents/skills/simplepad-ui-motion/SKILL.md`.
+- **Skills *on-demand* (`.agents/skills/`):**
+  - `simplepad-ui-motion`: UX/UI, transiciones y micro-interacciones.
+  - `simplepad-release`: checklist de versionado, PR, tag `vX.Y.Z` y verificación de assets/SHA-256.
+  - `simplepad-security-audit`: auditoría de CSP, sanitización, frontera Electron/IPC e integridad ASAR.
 
 ## 5. Checklist de Release (`vX.Y.Z`)
 
-1. Actualizar exactamente estos **5 archivos** (validados por `tests/interface.cjs` y `.github/workflows/release.yml`):
+Seguir la skill `.agents/skills/simplepad-release/SKILL.md`:
+
+1. Actualizar exactamente estos **5 archivos** (validados por `npm run check`, `tests/interface.cjs` y `.github/workflows/release.yml`):
    - `package.json` (`version`)
    - `package-lock.json` (`version` raíz y `packages[""].version`)
    - `index.html` (`#appLoadingVersion` con prefijo `v`, `#appVersion` sin `v`)
    - `src/js/ui-search.js` (fallback en `bootSimplePad`)
    - `README.md` (referencia `vX.Y.Z` y `Simple-Pad-X.Y.Z-Setup-x64.exe`)
-2. Confirmar que no queden referencias a la versión previa en `src/`, `index.html`, `package.json`, `electron/`, `scripts/` ni `README.md`.
-3. Mergear a `main`, crear y pushear el tag `vX.Y.Z`.
+2. Correr `npm run check` y `npm run test:headless -- interface` (confirmando que no queden referencias a la versión previa).
+3. Abrir PR, esperar `ci.yml` en verde, mergear a `main`, crear y pushear el tag `vX.Y.Z`.
 4. `.github/workflows/release.yml` ejecuta `build-windows` (13 suites `npm test`, build portable + installer, `tests/windows-installer.ps1` y `tests/verify-installed-asar.cjs`) y luego `publish-release` adjuntando `Simple-Pad-X.Y.Z-Setup-x64.exe` y `Simple.Pad.X.Y.Z.exe` a la GitHub Release.

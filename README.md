@@ -47,8 +47,10 @@ Requires [Node.js](https://nodejs.org/) installed:
 git clone https://github.com/MateoCasella/simple-pad.git
 cd simple-pad
 npm ci
-npm start          # Open Simple Pad in Electron
-npm test           # Run the 13 automated Electron test suites
+npm run check          # Static syntax, version sync, offline CSP & ASAR hygiene checks
+npm run test:headless  # Run the 12 single-window suites in headless Chromium CDP
+npm start              # Open Simple Pad in Electron
+npm test               # Run the 13 automated Electron test suites
 ```
 
 To build the Windows installer or portable `.exe` locally on Windows x64 (requires .NET Framework 4.5+ compiler for `npm run build`):
@@ -64,6 +66,7 @@ npm run build:portable  # Outputs portable .exe via electron-builder
 simple-pad/
 ├── .github/
 │   └── workflows/
+│       ├── ci.yml
 │       └── release.yml
 ├── assets/
 │   ├── icon.ico
@@ -75,6 +78,7 @@ simple-pad/
 │   ├── spelling.js
 │   └── window-state.js
 ├── scripts/
+│   ├── check.cjs
 │   ├── build-windows.cjs
 │   └── windows-installer/
 ├── src/
@@ -103,6 +107,7 @@ simple-pad/
 │       └── ui-search.js
 ├── tests/
 │   ├── run.cjs
+│   ├── headless.cjs
 │   ├── electron.cjs
 │   └── ...
 ├── index.html

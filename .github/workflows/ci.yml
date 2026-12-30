@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run static & invariant checks
+        run: npm run check
+
+      - name: Run automated Electron tests
+        shell: pwsh
+        run: |
+          $logFile = Join-Path $env:RUNNER_TEMP 'npm-test-output.txt'
+          & npm test 2>&1 | Tee-Object -FilePath $logFile
+          if ($LASTEXITCODE -ne 0) {
+            $tail = (Get-Content -LiteralPath $logFile -Tail 60 | ForEach-Object { $_ -replace '%','%25' -replace "`r",'' }) -join '%0A'
+            Write-Output "::error title=npm test failed::$tail"
+            exit $LASTEXITCODE
+          }
+
+      - name: Detect packaging-sensitive changes
+        id: changes
+        shell: pwsh
+        run: |
+          $needInstaller = $true
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $changed = @()
+            $diffOk = $false
+            git rev-parse --verify HEAD^2 *> $null
+            if ($LASTEXITCODE -eq 0) {
+              $changed = @(git diff --name-only HEAD^1 HEAD)
+              $diffOk = ($LASTEXITCODE -eq 0)
+            } elseif ($env:GITHUB_BASE_REF) {
+              git fetch --no-tags --depth=50 origin "$($env:GITHUB_BASE_REF):refs/remotes/origin/$($env:GITHUB_BASE_REF)"
+              if ($LASTEXITCODE -eq 0) {
+                $changed = @(git diff --name-only "origin/$($env:GITHUB_BASE_REF)...HEAD")
+                $diffOk = ($LASTEXITCODE -eq 0)
+              }
+            }
+            if ($diffOk) {
+              Write-Host "Changed files:`n$($changed -join "`n")"
+              $pattern = '^(electron/|scripts/|assets/|\.github/workflows/|package(-lock)?\.json$)'
+              $needInstaller = [bool]($changed | Where-Object { $_ -match $pattern })
+            } else {
+              Write-Host "Could not compute PR diff reliably; defaulting installer verification to true."
+            }
+          }
+          "installer=$($needInstaller.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build & verify Windows installer and ASAR integrity
+        if: steps.changes.outputs.installer == 'true'
+        shell: pwsh
+        run: |
+          & npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $logFile = Join-Path $env:RUNNER_TEMP 'win-installer-test.txt'
+          $exitCode = 0
+          & {
+            $ErrorActionPreference = 'Stop'
+            try {
+              $version = (Get-Content -LiteralPath "package.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version
+              $setup = "dist/Simple-Pad-$version-Setup-x64.exe"
+              if (!(Test-Path -LiteralPath $setup)) { throw "Installer missing: $setup" }
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests/windows-installer.ps1 -Installer $setup
+              if ($LASTEXITCODE -ne 0) { $script:exitCode = $LASTEXITCODE }
+            } catch {
+              $_ | Out-String
+              $script:exitCode = 1
+            }
+          } 2>&1 | Tee-Object -FilePath $logFile
+          if ($exitCode -ne 0) {
+            $tail = (Get-Content -LiteralPath $logFile -Tail 60 | ForEach-Object { $_ -replace '%','%25' -replace "`r",'' }) -join '%0A'
+            Write-Output "::error title=windows-installer failed::$tail"
+            exit $exitCode
+          }

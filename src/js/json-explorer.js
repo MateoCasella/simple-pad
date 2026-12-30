@@ -188,13 +188,23 @@ function searchJsonFields() {
 }
 
 function setJsonView(mode) {
-  const {dialog} = jsonExplorer;
+  const {dialog, tree} = jsonExplorer;
   const isTree = mode === 'tree';
-  dialog.querySelector('[data-tree-panel]').hidden = !isTree;
-  dialog.querySelector('[data-text-panel]').hidden = isTree;
+  const treePanel = dialog.querySelector('[data-tree-panel]');
+  const textPanel = dialog.querySelector('[data-text-panel]');
+  const active = document.activeElement;
+  const wasInTree = Boolean(active && treePanel.contains(active));
+  const wasInText = Boolean(active && textPanel.contains(active));
+  treePanel.hidden = !isTree;
+  textPanel.hidden = isTree;
   dialog.querySelectorAll('[data-mode]').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode)));
-  if (isTree) paintJsonRows();
-  else ensureExpandedJson();
+  if (isTree) {
+    paintJsonRows();
+    if (wasInText && dialog.open) tree.focus({ preventScroll: true });
+  } else {
+    ensureExpandedJson();
+    if (wasInTree && dialog.open) textPanel.querySelector('pre')?.focus({ preventScroll: true });
+  }
 }
 
 function ensureExpandedJson() {
